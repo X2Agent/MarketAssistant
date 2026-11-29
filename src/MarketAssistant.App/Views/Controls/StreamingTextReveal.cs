@@ -37,20 +37,10 @@ public class StreamingTextReveal : Decorator
     public static readonly StyledProperty<string> TextProperty =
         AvaloniaProperty.Register<StreamingTextReveal, string>(nameof(Text), string.Empty);
 
-    /// <summary>是否启用揭示动效。关闭时退化为普通整段文本（尊重减少动效偏好）。</summary>
-    public static readonly StyledProperty<bool> IsAnimatedProperty =
-        AvaloniaProperty.Register<StreamingTextReveal, bool>(nameof(IsAnimated), true);
-
     public string Text
     {
         get => GetValue(TextProperty);
         set => SetValue(TextProperty, value);
-    }
-
-    public bool IsAnimated
-    {
-        get => GetValue(IsAnimatedProperty);
-        set => SetValue(IsAnimatedProperty, value);
     }
 
     private static TimeSpan RevealDuration => MotionTokens.StreamReveal;
@@ -173,7 +163,7 @@ public class StreamingTextReveal : Decorator
     private void UpdateText(string newText)
     {
         // 非增量（清空 / 换消息 / 内容回退）整体替换，不播放动效
-        if (!IsAnimated || newText.Length <= _renderedText.Length || !newText.StartsWith(_renderedText, StringComparison.Ordinal))
+        if (newText.Length <= _renderedText.Length || !newText.StartsWith(_renderedText, StringComparison.Ordinal))
         {
             ResetTo(newText);
             return;

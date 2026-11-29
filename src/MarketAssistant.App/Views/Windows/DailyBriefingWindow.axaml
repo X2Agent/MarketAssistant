@@ -34,8 +34,7 @@
                   Margin="{StaticResource SmallBottomMargin}">
                 <TextBlock Grid.Column="0"
                            Text="每日简报"
-                           FontSize="{StaticResource BodyFontSize}"
-                           FontWeight="{DynamicResource WeightTitle}"
+                           Classes="title"
                            VerticalAlignment="Center"/>
 
                 <TextBlock Grid.Column="1"

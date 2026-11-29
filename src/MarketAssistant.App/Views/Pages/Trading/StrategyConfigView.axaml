@@ -4,7 +4,6 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MarketAssistant.ViewModels.Trading"
              xmlns:controls="using:MarketAssistant.Views.Controls"
-             xmlns:converters="using:MarketAssistant.Converters"
              xmlns:models="using:MarketAssistant.Trading.Models"
              xmlns:trading="using:MarketAssistant.Views.Components.Trading"
              xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
@@ -13,8 +12,6 @@
              x:DataType="vm:StrategyConfigViewModel">
 
     <UserControl.Resources>
-        <converters:EnumDescriptionConverter x:Key="EnumDescriptionConverter"/>
-        <converters:PriceTextConverter x:Key="PriceTextConverter"/>
         <!-- 新建策略从栏宽度：360 才放得下“风险档案”三段分段控件与带单位的字段标签，
              320 时分段控件会越过卡片右缘被裁掉 -->
         <x:Double x:Key="StrategyDrawerWidth">360</x:Double>
@@ -46,7 +43,7 @@
                                               HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
                             <PathIcon x:Name="CheckMark"
-                                      Data="M9,16.17L4.83,12L3.41,13.41L9,19L21,7L19.59,5.59L9,16.17Z"
+                                      Data="{StaticResource CheckIcon}"
                                       Width="{StaticResource TinyIconSize}" Height="{StaticResource TinyIconSize}"
                                       HorizontalAlignment="Right"
                                       VerticalAlignment="Top"
@@ -95,8 +92,8 @@
         </Style>
     </UserControl.Styles>
 
-    <ScrollViewer>
-        <StackPanel>
+    <!-- 不套 ScrollViewer：父级 TradingPageView 的页签内容区已经可滚动，嵌套会让内层在无限高度下失效 -->
+    <StackPanel>
 
             <!-- 页签内标题：父级「交易终端」已是页面级标题，这里用小一级的卡片标题 -->
             <StackPanel Spacing="{StaticResource TinySpacing}" Margin="{StaticResource BottomMargin}">
@@ -139,24 +136,10 @@
                                     VerticalAlignment="Center">
                             <TextBlock Text="策略列表" Classes="card-title"
                                        VerticalAlignment="Center"/>
-                            <!-- 监控运行状态：中性标签，状态圆点表达运行中/未启动 -->
-                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}"
-                                        VerticalAlignment="Center">
-                                <Ellipse Width="{StaticResource DotIconSize}"
-                                         Height="{StaticResource DotIconSize}"
-                                         VerticalAlignment="Center"
-                                         Fill="{StaticResource SuccessBrush}"
-                                         IsVisible="{Binding IsMonitorRunning}"/>
-                                <Ellipse Width="{StaticResource DotIconSize}"
-                                         Height="{StaticResource DotIconSize}"
-                                         VerticalAlignment="Center"
-                                         Fill="{DynamicResource TextDisabledBrush}"
-                                         IsVisible="{Binding !IsMonitorRunning}"/>
-                                <TextBlock Classes="caption" VerticalAlignment="Center"
-                                           Text="监控运行中" IsVisible="{Binding IsMonitorRunning}"/>
-                                <TextBlock Classes="caption" VerticalAlignment="Center"
-                                           Text="监控未启动" IsVisible="{Binding !IsMonitorRunning}"/>
-                            </StackPanel>
+                            <!-- 监控运行状态：运行中 = success，未启动 = 中性 -->
+                            <controls:StatusTag Text="{Binding MonitorStatusText}"
+                                                Classes.success="{Binding IsMonitorRunning}"
+                                                VerticalAlignment="Center"/>
                         </StackPanel>
                         <!-- 创建表单展开后，主操作让给表单里的「创建策略」；这里的「取消」降为次要 -->
                         <Button Grid.Column="1"
@@ -220,8 +203,7 @@
 
                 <!-- 新建策略（从栏）：仅在创建时展示。
                      用 MaxWidth 而非固定 Width：窄窗下让出空间给主栏，避免横向溢出 -->
-                <controls:CardView Grid.Column="1" Width="{StaticResource StrategyDrawerWidth}"
-                                   MaxWidth="{StaticResource StrategyDrawerWidth}"
+                <controls:CardView Grid.Column="1" MaxWidth="{StaticResource StrategyDrawerWidth}"
                                    Margin="{StaticResource LeftMargin}"
                                    VerticalAlignment="Top"
                                    IsVisible="{Binding IsCreating}">
@@ -365,6 +347,7 @@
                                 <TextBox Text="{Binding GridQuantityPerGrid}" PlaceholderText="代币数量"/>
                             </StackPanel>
                             <Button Command="{Binding GenerateGridRangeCommand}"
+                                    Classes="btn-secondary"
                                     HorizontalAlignment="Stretch">
                                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
                                     <svg:Svg Path="/Assets/Images/icon_bolt.svg" Width="{StaticResource MiniIconSize}" Height="{StaticResource MiniIconSize}" VerticalAlignment="Center"/>
@@ -446,10 +429,10 @@
             </Grid>
 
 
-            <!-- 风控设置：默认折叠。加载失败时隐藏——此时风险配置没读到，
+            <!-- 风控设置：默认折叠。只在加载成功后显示——加载中与失败时风险配置都是未知的，
                  保存会把默认值覆盖掉用户原有的风控限额。
                  14 项限额按“管什么”分成五组，每组独立两列，不再是一整面无差别的输入框墙 -->
-            <Expander Classes="section-card" IsVisible="{Binding !HasError}">
+            <Expander Classes="section-card" IsVisible="{Binding IsReady}">
                 <Expander.Header>
                     <TextBlock Classes="card-title" Text="风控设置"/>
                 </Expander.Header>
@@ -613,9 +596,10 @@
                                    Text="开启后，AI/定投/网格策略需积累至少 30 笔影子平仓、累计盈亏转正、盈亏比不低于 1.1 且回撤不超过累计盈利，才允许在实盘下单。已持仓的止损离场不受影响。"/>
                     </StackPanel>
 
+                    <!-- 保存类操作用次要按钮：本页签的主按钮位留给「创建策略」 -->
                     <Button Content="保存风控设置"
                             Command="{Binding SaveRiskConfigCommand}"
-                            Classes="btn-primary"
+                            Classes="btn-secondary"
                             HorizontalAlignment="Left"/>
                 </StackPanel>
             </Expander>
@@ -626,6 +610,5 @@
                                        RetryCommand="{Binding RetryCommand}"
                                        RetryText="重新加载"
                                        ShowLoading="False"/>
-        </StackPanel>
-    </ScrollViewer>
+    </StackPanel>
 </UserControl>

@@ -465,6 +465,7 @@ DataFontFamily = JetBrains Mono, SF Mono, Consolas, Cascadia Mono, Menlo, monosp
 | `btn-info` | `SurfaceVariantBrush` 底 + 强调色字 | 设置页的辅助操作（测试连接、浏览、向量化…）：次级强调，不与 `btn-primary` 同级 |
 | `btn-danger` | 危险浅语义底 + 语义字 | 破坏性操作（非实心红，避免抢焦点） |
 | `btn-icon` / `btn-icon-sm` | 纯图标，40 / 32 点击区 | 图标操作 |
+| `btn-icon-primary` | 强调色实底 + 白色图标，40 点击区 | 图标本身就是该区域的主操作（聊天发送）；不要写 `btn-primary btn-icon`，`btn-icon` 的透明底会盖掉强调色 |
 
 **尺寸**
 
@@ -735,7 +736,6 @@ Huskui 的 `SkeletonContainer` 都要么依赖渐变扫光、要么拖进整套�
 | 属性 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `Text` | string | `""` | 绑定的流式文本 |
-| `IsAnimated` | bool | `true` | 关闭后退化为静态整段（尊重减少动效偏好） |
 | `FontSize` | double | 继承 | 显式暴露，因为 `Decorator` 不带字体属性 |
 | `FontWeight` | FontWeight | 继承 | 建议绑 `{DynamicResource WeightBody}` |
 | `Foreground` | IBrush | 继承 | 文字色 |
@@ -1051,7 +1051,7 @@ return (_resources?.TryGetResource(key, theme, out value) ?? false) ||
 
 | 成员 | 说明 |
 |---|---|
-| `Text` | 标签文字，`Caption` + `WeightEmphasis` |
+| `Text` | 标签文字，`Caption` + `WeightEmphasis`；为空时整枚标签不显示（可直接绑定可能为空的状态文字，不必另绑 `IsVisible`） |
 | 语义类 | 不加类 = 中性；`info` / `success` / `warning` / `danger`；方向类 `bullish`（红）/ `bearish`（绿） |
 
 - 底 = 12% 语义底，字 = **配对文字令牌**（对应关系与对比度见 2.5），圆角 `TinyCornerRadius`、内边距 `TagPadding`，不描边。

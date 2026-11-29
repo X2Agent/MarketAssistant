@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="using:MarketAssistant.Trading.Models"
         xmlns:trading="using:MarketAssistant.Views.Components.Trading"
+        xmlns:controls="using:MarketAssistant.Views.Controls"
         x:Class="MarketAssistant.Views.Windows.StrategyExecutionWindow"
         x:DataType="models:TradingStrategy"
         Width="{StaticResource MaxDialogWidth}"
@@ -21,24 +22,28 @@
             <!-- 策略概要：与策略配置页 / 监控页同一份行组件（DataContext 即当前策略，不带操作按钮） -->
             <trading:StrategyRowView Grid.Row="0"/>
 
-            <!-- 交易记录列表：与交易历史页同一份行组件 -->
-            <ScrollViewer Grid.Row="1" Margin="{StaticResource TinyTopMargin}">
-                <StackPanel Spacing="{StaticResource TinySpacing}">
-                    <TextBlock Name="EmptyText"
-                               Classes="body-sm"
-                               Text="该策略暂无执行记录"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               HorizontalAlignment="Center"
-                               Margin="{StaticResource DefaultMargin}"/>
+            <!-- 交易记录列表：与交易历史页同一份行组件；空态走统一的 StateOverlayView -->
+            <Panel Grid.Row="1" Margin="{StaticResource TinyTopMargin}">
+                <ScrollViewer>
                     <ItemsControl Name="RecordsItemsControl">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Spacing="{StaticResource TinySpacing}"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:TradeRecord">
                                 <trading:TradeRecordRowView/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+
+                <controls:StateOverlayView Name="EmptyOverlay"
+                                           State="Idle"
+                                           Message="该策略暂无执行记录"
+                                           ShowLoading="False"/>
+            </Panel>
 
             <!-- 底部关闭按钮：窗口只有一个出口，用次要按钮，不抢眼 -->
             <Button Grid.Row="2"

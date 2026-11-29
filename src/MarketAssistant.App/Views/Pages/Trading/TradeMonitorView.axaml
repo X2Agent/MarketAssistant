@@ -5,7 +5,6 @@
              xmlns:vm="using:MarketAssistant.ViewModels.Trading"
              xmlns:controls="using:MarketAssistant.Views.Controls"
              xmlns:trading="using:MarketAssistant.Views.Components.Trading"
-             xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              xmlns:models="using:MarketAssistant.Trading.Models"
              xmlns:abstractions="using:MarketAssistant.Trading.Abstractions"
              xmlns:converts="using:MarketAssistant.Converters"
@@ -18,9 +17,15 @@
         <converts:PriceChangeColorConverter x:Key="PnlColorConverter"/>
         <!-- 风控进度行的标签列宽：固定而非 Auto，保证四条进度条左端对齐 -->
         <x:Double x:Key="RiskMetricLabelWidth">72</x:Double>
+        <!-- 指标行子项外边距：右侧 24 沿用原横向排布的 SectionSpacing，底部 8 是折行后的行距 -->
+        <Thickness x:Key="MetricItemMargin">0,0,24,8</Thickness>
     </UserControl.Resources>
 
     <UserControl.Styles>
+        <!-- 指标行：每项右侧 24、底部 8 的外边距，折行后项与项之间仍有间距 -->
+        <Style Selector="WrapPanel.metrics > StackPanel">
+            <Setter Property="Margin" Value="{StaticResource MetricItemMargin}"/>
+        </Style>
         <!-- 风控指标达到限额 80% 起变色（阈值由 ViewModel 的 IsDailyLossHigh / IsPositionHigh 给出）：
              进度条用警告色，数值字用配对的面板字色（直接用警告色压白底只有 2.8:1） -->
         <Style Selector="ProgressBar.near-limit">
@@ -164,30 +169,13 @@
                         <!-- 左：运行状态 + 四项指标 -->
                         <StackPanel Grid.Column="0" Spacing="{StaticResource SmallSpacing}"
                                     VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                                <Ellipse Width="{StaticResource DotIconSize}"
-                                         Height="{StaticResource DotIconSize}"
-                                         VerticalAlignment="Center"
-                                         Fill="{StaticResource SuccessBrush}"
-                                         IsVisible="{Binding IsMonitorRunning}"/>
-                                <Ellipse Width="{StaticResource DotIconSize}"
-                                         Height="{StaticResource DotIconSize}"
-                                         VerticalAlignment="Center"
-                                         Fill="{DynamicResource TextDisabledBrush}"
-                                         IsVisible="{Binding !IsMonitorRunning}"/>
-                                <TextBlock Text="监控运行中" Classes="body-sm"
-                                           FontWeight="{DynamicResource WeightEmphasis}"
-                                           VerticalAlignment="Center"
-                                           IsVisible="{Binding IsMonitorRunning}"/>
-                                <TextBlock Text="监控未启动" Classes="body-sm"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           IsVisible="{Binding !IsMonitorRunning}"/>
-                            </StackPanel>
+                            <!-- 运行状态：运行中 = success，未启动 = 中性 -->
+                            <controls:StatusTag Text="{Binding MonitorStatusText}"
+                                                Classes.success="{Binding IsMonitorRunning}"/>
 
-                            <!-- 四项核心指标：横向排布，与状态同一视觉层，不再单独占一行卡片 -->
-                            <StackPanel Orientation="Horizontal"
-                                        Spacing="{StaticResource SectionSpacing}">
+                            <!-- 四项核心指标：横向排布，与状态同一视觉层，不再单独占一行卡片；
+                                 窄窗放不下时整项折行（子项外边距见 WrapPanel.metrics 样式） -->
+                            <WrapPanel Classes="metrics">
                                 <StackPanel Spacing="{StaticResource TinySpacing}">
                                     <TextBlock Text="总资产 (USDT)" Classes="caption"/>
                                     <TextBlock Classes="num-lg"
@@ -215,7 +203,7 @@
                                     <TextBlock Text="剩余交易次数" Classes="caption"/>
                                     <TextBlock Classes="num-lg" Text="{Binding RemainingDailyTrades}"/>
                                 </StackPanel>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
 
                         <!-- 右：监控开关 + 紧急动作（动作并入卡片，不再游离成图标列） -->
@@ -418,7 +406,8 @@
                             <StackPanel Spacing="{StaticResource SmallSpacing}">
                                 <!-- 实盘：三项核心指标沿用顶部指标的“小标签 + 大数字”写法；统计口径放在下方说明行 -->
                                 <StackPanel Spacing="{StaticResource SmallSpacing}" IsVisible="{Binding HasPerformance}">
-                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SectionSpacing}">
+                                    <!-- 窄窗放不下时整项折行（子项外边距见 WrapPanel.metrics 样式） -->
+                                    <WrapPanel Classes="metrics">
                                         <StackPanel Spacing="{StaticResource TinySpacing}">
                                             <TextBlock Text="胜率" Classes="caption"/>
                                             <TextBlock Classes="num-lg"
@@ -435,7 +424,7 @@
                                             <TextBlock Classes="num-lg"
                                                        Text="{Binding PerformanceMaxDrawdown, StringFormat={}{0:F2}}"/>
                                         </StackPanel>
-                                    </StackPanel>
+                                    </WrapPanel>
                                     <TextBlock Classes="caption" TextWrapping="Wrap">
                                         <TextBlock.Text>
                                             <MultiBinding StringFormat="{}{0} 个策略 · 平仓 {1} 笔 · 最大回撤取单个策略的最大值">

@@ -66,19 +66,20 @@ public class CopyFeedback : UserControl
         };
         _label.Bind(TextBlock.TextProperty, this.GetObservable(TextProperty));
 
-        var checkMark = new TextBlock
+        // 对勾用几何而不是 ✓ 字形：字形在不同字体回退链下粗细与基线都不一致（见 Geometries.axaml）
+        var checkMark = new PathIcon
         {
-            Text = "\u2713",
             VerticalAlignment = VerticalAlignment.Center,
         };
+        checkMark[!PathIcon.DataProperty] = new DynamicResourceExtension("CheckIcon");
 
         // 字号、字重、前景色一律走令牌：字面量不会跟随暗色自动降档（见 design.md 3.2）
         _label[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("CaptionFontSize");
         _label[!TextBlock.FontWeightProperty] = new DynamicResourceExtension("WeightBody");
         _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextOnEmphasisBrush");
-        checkMark[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("CaptionFontSize");
-        checkMark[!TextBlock.FontWeightProperty] = new DynamicResourceExtension("WeightEmphasis");
-        checkMark[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextOnEmphasisBrush");
+        checkMark[!PathIcon.WidthProperty] = new DynamicResourceExtension("MiniIconSize");
+        checkMark[!PathIcon.HeightProperty] = new DynamicResourceExtension("MiniIconSize");
+        checkMark[!PathIcon.ForegroundProperty] = new DynamicResourceExtension("TextOnEmphasisBrush");
 
         var content = new StackPanel
         {

@@ -28,10 +28,6 @@ public partial class StateOverlayView : UserControl
     public static readonly StyledProperty<string?> MessageProperty =
         AvaloniaProperty.Register<StateOverlayView, string?>(nameof(Message));
 
-    /// <summary>提示标题。留空时按状态给出默认文案。</summary>
-    public static readonly StyledProperty<string?> TitleOverrideProperty =
-        AvaloniaProperty.Register<StateOverlayView, string?>(nameof(TitleOverride));
-
     public static readonly StyledProperty<IAsyncRelayCommand?> RetryCommandProperty =
         AvaloniaProperty.Register<StateOverlayView, IAsyncRelayCommand?>(nameof(RetryCommand));
 
@@ -83,12 +79,6 @@ public partial class StateOverlayView : UserControl
         set => SetValue(MessageProperty, value);
     }
 
-    public string? TitleOverride
-    {
-        get => GetValue(TitleOverrideProperty);
-        set => SetValue(TitleOverrideProperty, value);
-    }
-
     public IAsyncRelayCommand? RetryCommand
     {
         get => GetValue(RetryCommandProperty);
@@ -130,7 +120,6 @@ public partial class StateOverlayView : UserControl
     {
         StateProperty.Changed.AddClassHandler<StateOverlayView>((view, _) => view.RefreshDerivedState());
         MessageProperty.Changed.AddClassHandler<StateOverlayView>((view, _) => view.RefreshDerivedState());
-        TitleOverrideProperty.Changed.AddClassHandler<StateOverlayView>((view, _) => view.RefreshDerivedState());
         RetryCommandProperty.Changed.AddClassHandler<StateOverlayView>((view, _) => view.RefreshDerivedState());
         ShowLoadingProperty.Changed.AddClassHandler<StateOverlayView>((view, _) => view.RefreshDerivedState());
     }
@@ -147,7 +136,7 @@ public partial class StateOverlayView : UserControl
 
         IsVisible = showLoading || State is LoadState.Empty or LoadState.Failed;
 
-        var title = TitleOverride ?? State switch
+        var title = State switch
         {
             LoadState.Empty => DefaultEmptyTitle,
             LoadState.Failed => DefaultFailedTitle,

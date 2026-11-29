@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MarketAssistant.Trading.Models;
+using MarketAssistant.ViewModels;
 
 namespace MarketAssistant.Views.Windows;
 
@@ -22,7 +23,7 @@ public partial class StrategyExecutionWindow : Window
         Title = $"策略执行历史 - {strategy.Symbol}";
         DataContext = strategy;
         RecordsItemsControl.ItemsSource = records;
-        EmptyText.IsVisible = records.Count == 0;
+        EmptyOverlay.State = records.Count == 0 ? LoadState.Empty : LoadState.Idle;
     }
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();

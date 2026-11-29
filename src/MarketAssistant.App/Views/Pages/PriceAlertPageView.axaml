@@ -88,7 +88,7 @@
                         Padding="{StaticResource CardPadding}"
                         Margin="{StaticResource BottomMargin}">
                     <StackPanel Spacing="{StaticResource DefaultSpacing}">
-                        <StackPanel Spacing="{StaticResource CompactSpacing}">
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
                             <TextBlock Text="创建告警规则" Classes="card-title"/>
                             <TextBlock Text="持续告警进入目标区间提醒一次、离开后自动复位；勾选“仅提醒一次”则触发后自动停用，可手动重新启用。"
                                        Classes="caption"
@@ -115,7 +115,7 @@
                                           IsEnabled="{Binding !IsWatchlistScopeSelected}">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate x:DataType="vm:AssetOption">
-                                            <StackPanel Spacing="{StaticResource CompactSpacing}"
+                                            <StackPanel Spacing="{StaticResource TinySpacing}"
                                                         Margin="{StaticResource TinyMargin}">
                                                 <TextBlock Text="{Binding Name}"
                                                            FontSize="{StaticResource BodySmFontSize}"
@@ -273,7 +273,7 @@
                 <Grid Grid.Row="1"
                       ColumnDefinitions="*,Auto,Auto"
                       Margin="{StaticResource SmallBottomMargin}">
-                    <StackPanel Grid.Column="0" Spacing="{StaticResource CompactSpacing}">
+                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
                         <TextBlock Text="告警规则" Classes="card-title"/>
                         <TextBlock Text="浮动值 = 当前告警值 - 实际阈值（跌幅目标 3% 的实际阈值为 -3%）"
                                    Classes="caption"/>
@@ -339,7 +339,7 @@
                     </controls:SkeletonList>
 
                     <ItemsControl ItemsSource="{Binding Rules}"
-                                  IsVisible="{Binding !IsInitialLoading}">
+                                  IsVisible="{Binding IsReady}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Spacing="{StaticResource SmallSpacing}"/>
@@ -439,7 +439,7 @@
                                                 VerticalAlignment="Center"
                                                 ToolTip.Tip="删除">
                                             <!-- 图标继承按钮前景：静止中性、悬停加深。删除的破坏性由确认弹窗承担，行内不常驻红色 -->
-                                            <PathIcon Data="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"
+                                            <PathIcon Data="{StaticResource TrashIcon}"
                                                       Width="{StaticResource TinyIconSize}"
                                                       Height="{StaticResource TinyIconSize}"/>
                                         </Button>

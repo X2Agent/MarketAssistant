@@ -17,12 +17,13 @@
     <!-- 「更多操作」：挂在主窗口返回条右侧，与「← 标题」同一行，页面内不再单占一行。
          分析中没有可操作的报告，直接隐藏；智能助手抽屉打开时与遮罩下的页面一样不可操作。 -->
     <Button Classes="btn-ghost btn-icon"
-            FontSize="{StaticResource TitleFontSize}"
-            Content="⋮"
             IsVisible="{Binding !IsBusy}"
             IsEnabled="{Binding !IsChatSidebarVisible}"
             ToolTip.Tip="更多操作"
             AutomationProperties.Name="更多操作">
+        <PathIcon Data="{StaticResource MoreIcon}"
+                  Width="{StaticResource DefaultIconSize}"
+                  Height="{StaticResource DefaultIconSize}"/>
         <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
                 <Border Width="{StaticResource MenuFlyoutWidth}">
@@ -62,8 +63,8 @@
                                 IsEnabled="{Binding !IsBusy}">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource DefaultSpacing}">
                                 <svg:Svg Path="/Assets/Images/icon_refresh.svg"
-                                         Width="{StaticResource BodySmFontSize}"
-                                         Height="{StaticResource BodySmFontSize}"
+                                         Width="{StaticResource MiniIconSize}"
+                                         Height="{StaticResource MiniIconSize}"
                                          VerticalAlignment="Center"/>
                                 <TextBlock Text="重新分析" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -74,8 +75,8 @@
                                 IsEnabled="{Binding CanExportReport}">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource DefaultSpacing}">
                                 <svg:Svg Path="/Assets/Images/icon_document.svg"
-                                         Width="{StaticResource BodySmFontSize}"
-                                         Height="{StaticResource BodySmFontSize}"
+                                         Width="{StaticResource MiniIconSize}"
+                                         Height="{StaticResource MiniIconSize}"
                                          VerticalAlignment="Center"/>
                                 <TextBlock Text="导出 Markdown 报告" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -86,8 +87,8 @@
                                 IsEnabled="{Binding CanExportReport}">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource DefaultSpacing}">
                                 <svg:Svg Path="/Assets/Images/icon_chart.svg"
-                                         Width="{StaticResource BodySmFontSize}"
-                                         Height="{StaticResource BodySmFontSize}"
+                                         Width="{StaticResource MiniIconSize}"
+                                         Height="{StaticResource MiniIconSize}"
                                          VerticalAlignment="Center"/>
                                 <TextBlock Text="导出分享图（PNG）" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -96,8 +97,8 @@
                                 IsEnabled="{Binding CanExportReport}">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource DefaultSpacing}">
                                 <svg:Svg Path="/Assets/Images/icon_document.svg"
-                                         Width="{StaticResource BodySmFontSize}"
-                                         Height="{StaticResource BodySmFontSize}"
+                                         Width="{StaticResource MiniIconSize}"
+                                         Height="{StaticResource MiniIconSize}"
                                          VerticalAlignment="Center"/>
                                 <TextBlock Text="导出 PDF" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -122,7 +123,7 @@
                                         <Button Height="NaN"
                                                 Command="{Binding $parent[ItemsControl].((vm:AgentAnalysisViewModel)DataContext).LoadHistoryReportCommand}"
                                                 CommandParameter="{Binding}">
-                                            <StackPanel Spacing="{StaticResource CompactSpacing}">
+                                            <StackPanel Spacing="{StaticResource TinySpacing}">
                                                 <TextBlock Text="{Binding CreatedAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
                                                            Classes="caption history-title"/>
                                                 <TextBlock Text="{Binding ScoreTrendText}"

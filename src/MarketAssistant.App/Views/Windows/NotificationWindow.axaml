@@ -58,8 +58,10 @@
             <!-- 关闭按钮 -->
             <Button Grid.Column="2"
                     Name="CloseButton"
-                    Width="{StaticResource DefaultIconSize}"
-                    Height="{StaticResource DefaultIconSize}"
+                    Width="{StaticResource SmallIconButtonSize}"
+                    Height="{StaticResource SmallIconButtonSize}"
+                    ToolTip.Tip="关闭通知"
+                    AutomationProperties.Name="关闭通知"
                     Foreground="{StaticResource NotificationTextSecondaryBrush}"
                     Background="Transparent"
                     BorderThickness="{StaticResource NoBorderThickness}"
@@ -81,8 +83,8 @@
                 </Button.Styles>
                 <!-- 关闭符号继承按钮前景色，悬停 / 按下时随按钮样式变亮 -->
                 <PathIcon Data="{StaticResource CloseIcon}"
-                          Width="{StaticResource MiniIconSize}"
-                          Height="{StaticResource MiniIconSize}"/>
+                          Width="{StaticResource SmallIconSize}"
+                          Height="{StaticResource SmallIconSize}"/>
             </Button>
         </Grid>
     </Border>

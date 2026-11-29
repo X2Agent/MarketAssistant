@@ -44,6 +44,7 @@
                                 MinWidth="{StaticResource SmallButtonMinWidth}"
                                 Classes.btn-primary="{Binding IsPrimary}"
                                 Classes.btn-danger="{Binding IsDanger}"
+                                Classes.btn-secondary="{Binding IsSecondary}"
                                 IsCancel="{Binding IsCancel}"
                                 Click="OnButtonClick"/>
                     </DataTemplate>

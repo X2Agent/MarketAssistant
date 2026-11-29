@@ -39,6 +39,12 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty] private decimal _totalValueUSDT;
     [ObservableProperty] private bool _isMonitorRunning;
+
+    /// <summary>监控状态标签文案。</summary>
+    public string MonitorStatusText => IsMonitorRunning ? "监控运行中" : "监控未启动";
+
+    partial void OnIsMonitorRunningChanged(bool value) => OnPropertyChanged(nameof(MonitorStatusText));
+
     [ObservableProperty] private DailyStats _todayStats = new();
 
     // 风控指标

@@ -34,7 +34,7 @@
              所以字色取 BullishTagTextBrush / BearishTagTextBrush）。
              中性评级不套语义色——中性不是"数据语义"，用中性色块表达。 -->
         <Style Selector="Border.ratingBadge">
-            <Setter Property="CornerRadius" Value="{StaticResource DefaultCornerRadius}"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}"/>
             <Setter Property="Padding" Value="{StaticResource ReportHeroPadding}"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="{StaticResource ReportHeroMargin}"/>
@@ -67,7 +67,7 @@
         <!-- 分析块：v3 无描边，靠表面色阶分区 -->
         <Style Selector="Border.analysis-block">
             <Setter Property="Background" Value="{DynamicResource SurfaceVariantBrush}"/>
-            <Setter Property="CornerRadius" Value="{StaticResource DefaultCornerRadius}"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}"/>
             <Setter Property="Padding" Value="{StaticResource DefaultCardPadding}"/>
         </Style>
     </UserControl.Styles>
@@ -159,15 +159,8 @@
                                 <!-- 风险等级 -->
                                 <StackPanel Grid.Row="0" Grid.Column="1" IsVisible="{Binding HasRiskLevel}">
                                     <TextBlock Text="风险等级" Classes="caption"/>
-                                    <Border Background="{DynamicResource SurfaceVariantBrush}"
-                                            HorizontalAlignment="Left"
-                                            CornerRadius="{StaticResource TinyCornerRadius}"
-                                            Padding="{StaticResource ReportTagPadding}"
-                                            Margin="{StaticResource TinyTopMargin}">
-                                        <TextBlock Text="{Binding RiskLevel}"
-                                                   FontWeight="{DynamicResource WeightTitle}"
-                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    </Border>
+                                    <controls:StatusTag Text="{Binding RiskLevel}"
+                                                        Margin="{StaticResource TinyTopMargin}"/>
                                 </StackPanel>
 
                                 <!-- 置信度：此前有值却未展示 -->
@@ -204,7 +197,7 @@
                 <!-- 本次分析的模型调用量（Token 用量） -->
                 <Border IsVisible="{Binding HasTokenUsage}"
                         Background="{DynamicResource SurfaceVariantBrush}"
-                        CornerRadius="{StaticResource DefaultCornerRadius}"
+                        CornerRadius="{StaticResource CardCornerRadius}"
                         Padding="{StaticResource ReportNoticePadding}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
                         <svg:Svg Grid.Column="0"
@@ -222,16 +215,9 @@
                                        FontFamily="{StaticResource DataFontFamily}"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
-                        <Border Grid.Column="2"
-                                VerticalAlignment="Center"
-                                Background="{DynamicResource HoverBackgroundBrush}"
-                                CornerRadius="{StaticResource TinyCornerRadius}"
-                                Padding="{StaticResource ReportBadgePadding}"
-                                IsVisible="{Binding TokenUsageIsEstimated}">
-                            <TextBlock Text="估算值"
-                                       FontSize="{StaticResource CaptionFontSize}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        </Border>
+                        <controls:StatusTag Grid.Column="2"
+                                             Text="估算值"
+                                             IsVisible="{Binding TokenUsageIsEstimated}"/>
                     </Grid>
                 </Border>
 
@@ -291,7 +277,7 @@
                                             <Border Grid.Column="0"
                                                     Width="{StaticResource DefaultIconSize}"
                                                     Height="{StaticResource DefaultIconSize}"
-                                                    CornerRadius="{StaticResource DefaultCornerRadius}"
+                                                    CornerRadius="{StaticResource CardCornerRadius}"
                                                     Background="{DynamicResource AccentSubtleBrush}"
                                                     Margin="{StaticResource RightMargin}"
                                                     VerticalAlignment="Top">
@@ -389,8 +375,8 @@
                                 <StackPanel Spacing="{StaticResource SmallSpacing}">
                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
                                         <svg:Svg Path="/Assets/Images/icon_users.svg"
-                                                 Width="{StaticResource BodyFontSize}"
-                                                 Height="{StaticResource BodyFontSize}"
+                                                 Width="{StaticResource TinyIconSize}"
+                                                 Height="{StaticResource TinyIconSize}"
                                                  VerticalAlignment="Center"/>
                                         <TextBlock Text="核心共识"
                                                    FontWeight="{DynamicResource WeightTitle}"
@@ -410,13 +396,14 @@
                                 <StackPanel Spacing="{StaticResource SmallSpacing}">
                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
                                         <svg:Svg Path="/Assets/Images/icon_scale.svg"
-                                                 Width="{StaticResource BodyFontSize}"
-                                                 Height="{StaticResource BodyFontSize}"
+                                                 Width="{StaticResource TinyIconSize}"
+                                                 Height="{StaticResource TinyIconSize}"
                                                  VerticalAlignment="Center"/>
+                                        <!-- 区块标题保持主文字色：「分歧」的语义由上方图标表达 -->
                                         <TextBlock Text="主要分歧"
                                                    FontWeight="{DynamicResource WeightTitle}"
                                                    FontSize="{StaticResource BodyFontSize}"
-                                                   Foreground="{DynamicResource WarningPanelTextBrush}"/>
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding DisagreementAnalysis}"
                                                TextWrapping="Wrap"
@@ -432,8 +419,8 @@
                                 <StackPanel Spacing="{StaticResource SmallSpacing}">
                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
                                         <svg:Svg Path="/Assets/Images/icon_edit.svg"
-                                                 Width="{StaticResource BodyFontSize}"
-                                                 Height="{StaticResource BodyFontSize}"
+                                                 Width="{StaticResource TinyIconSize}"
+                                                 Height="{StaticResource TinyIconSize}"
                                                  VerticalAlignment="Center"/>
                                         <TextBlock Text="协调分析师综述"
                                                    FontWeight="{DynamicResource WeightTitle}"
@@ -494,15 +481,8 @@
                             <!-- 综合质量等级 -->
                             <StackPanel Grid.Column="2" Spacing="{StaticResource TinySpacing}">
                                 <TextBlock Text="综合质量" Classes="caption"/>
-                                <Border Background="{DynamicResource SurfaceVariantBrush}"
-                                        CornerRadius="{StaticResource TinyCornerRadius}"
-                                        Padding="{StaticResource ReportBadgePadding}"
-                                        HorizontalAlignment="Left"
-                                        Margin="{StaticResource TinyTopMargin}">
-                                    <TextBlock Text="{Binding QualityLevelText}"
-                                               FontWeight="{DynamicResource WeightTitle}"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                </Border>
+                                <controls:StatusTag Text="{Binding QualityLevelText}"
+                                                    Margin="{StaticResource TinyTopMargin}"/>
                             </StackPanel>
                         </Grid>
 
@@ -531,22 +511,10 @@
                             </ItemsControl>
                         </StackPanel>
 
-                        <!-- 局限性说明 -->
-                        <Border Background="{DynamicResource PageBackgroundBrush}"
-                                CornerRadius="{StaticResource SmallCornerRadius}"
-                                Padding="{StaticResource CompactCardPadding}"
-                                IsVisible="{Binding LimitationsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                                <svg:Svg Path="/Assets/Images/icon_warning.svg"
-                                         Width="{StaticResource BodySmFontSize}"
-                                         Height="{StaticResource BodySmFontSize}"
-                                         VerticalAlignment="Top"/>
-                                <TextBlock Text="{Binding LimitationsNote}"
-                                           TextWrapping="Wrap"
-                                           FontSize="{StaticResource CaptionFontSize}"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </StackPanel>
-                        </Border>
+                        <!-- 局限性说明：语义提示条，正文自动换行 -->
+                        <controls:StatusBanner Severity="Warning"
+                                                Message="{Binding LimitationsNote}"
+                                                IsVisible="{Binding LimitationsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                     </StackPanel>
                 </controls:CardView>
             </StackPanel>

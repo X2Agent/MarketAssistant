@@ -15,33 +15,26 @@ namespace MarketAssistant.Views.Controls;
 public enum ContentFormat
 {
     /// <summary>
-    /// 自动检测
-    /// </summary>
-    Auto,
-    /// <summary>
     /// 纯文本
     /// </summary>
     PlainText,
     /// <summary>
     /// Markdown格式
     /// </summary>
-    Markdown,
-    /// <summary>
-    /// HTML格式
-    /// </summary>
-    Html
+    Markdown
 }
 
 /// <summary>
-/// 智能富文本控件，支持自动识别和渲染多种格式（HTML、Markdown、纯文本）
+/// 智能富文本控件：自动识别并渲染 Markdown 或纯文本。
+///
+/// 有意不渲染 HTML：聊天内容来源（模型流式输出、Web 搜索抓取的网页正文、MCP 工具返回的第三方内容）
+/// 均不可信，未经消毒的 HTML 交给 WebView 执行会被间接提示注入触发脚本。需要 HTML 时先实现
+/// 白名单消毒 + CSP，再补回渲染分支。
 /// </summary>
 public class RichTextBlock : UserControl
 {
     public static readonly StyledProperty<string> TextProperty =
         AvaloniaProperty.Register<RichTextBlock, string>(nameof(Text), string.Empty);
-
-    public static readonly StyledProperty<ContentFormat> FormatProperty =
-        AvaloniaProperty.Register<RichTextBlock, ContentFormat>(nameof(Format), ContentFormat.Auto);
 
     public string Text
     {
@@ -49,15 +42,8 @@ public class RichTextBlock : UserControl
         set => SetValue(TextProperty, value);
     }
 
-    public ContentFormat Format
-    {
-        get => GetValue(FormatProperty);
-        set => SetValue(FormatProperty, value);
-    }
-
     private ContentControl? _contentContainer;
     private MdaMarkdown? _markdownEngine;
-    private NativeWebView? _webView;
     private TextBlock? _textBlock;
     private ContentFormat _currentFormat = ContentFormat.PlainText;
 
@@ -135,7 +121,7 @@ public class RichTextBlock : UserControl
     {
         base.OnPropertyChanged(change);
 
-        if (change.Property == TextProperty || change.Property == FormatProperty)
+        if (change.Property == TextProperty)
         {
             UpdateContent();
         }
@@ -172,27 +158,19 @@ public class RichTextBlock : UserControl
     private void RenderPendingText()
     {
         var content = _pendingRenderText;
-        var format = Format;
+        var isMarkdown = ContentFormatDetector.IsMarkdown(content);
 
-        if (format == ContentFormat.Auto)
+        // 单向锁定：一旦按 Markdown 渲染过，后续流式半成品不再回退纯文本，
+        // 避免 TextBlock ↔ Markdown 渲染器整树互换造成的闪烁
+        if (isMarkdown)
         {
-            format = DetectContentFormat(content);
-
-            // 单向锁定：一旦按 Markdown 渲染过，后续流式半成品不再回退纯文本，
-            // 避免 TextBlock ↔ Markdown 渲染器整树互换造成的闪烁
-            if (format == ContentFormat.Markdown)
-            {
-                _markdownLocked = true;
-            }
-            else if (_markdownLocked)
-            {
-                format = ContentFormat.Markdown;
-            }
+            _markdownLocked = true;
         }
 
+        // 判定逻辑收敛到 ContentFormatDetector，避免各调用方各持一套正则而产生分歧。
         try
         {
-            RenderContent(content, format);
+            RenderContent(content, isMarkdown || _markdownLocked);
         }
         catch (Exception ex)
         {
@@ -202,109 +180,25 @@ public class RichTextBlock : UserControl
     }
 
     /// <summary>
-    /// 自动检测内容格式。
-    /// 安全决策（2026-08-28）：不再自动识别 HTML。聊天内容来源（模型流式输出、Web 搜索
-    /// 抓取的网页正文、MCP 工具返回的第三方内容）均不可信，自动走 WebView 渲染意味着
-    /// 未经消毒的 HTML/脚本可被间接提示注入触发执行。显式设置 Format=Html 的分支保留，
-    /// 但启用前必须先实现白名单消毒（如 AngleSharp）+ CSP，见 RenderAsHtml。
+    /// 根据是否为 Markdown 切换渲染器；格式变化时先释放上一套渲染器
     /// </summary>
-    private ContentFormat DetectContentFormat(string content)
+    private void RenderContent(string content, bool isMarkdown)
     {
-        if (string.IsNullOrWhiteSpace(content))
-            return ContentFormat.PlainText;
-
-        var trimmedContent = content.Trim();
-
-        // 检测 Markdown（常见语法）。判定逻辑收敛到 ContentFormatDetector，
-        // 避免此处与"选择渲染器"的调用方各持一套正则而产生分歧。
-        if (ContentFormatDetector.IsMarkdown(trimmedContent))
-            return ContentFormat.Markdown;
-
-        return ContentFormat.PlainText;
-    }
-
-    /// <summary>
-    /// 根据格式渲染内容
-    /// </summary>
-    private void RenderContent(string content, ContentFormat format)
-    {
+        var format = isMarkdown ? ContentFormat.Markdown : ContentFormat.PlainText;
         if (_currentFormat != format || _contentContainer == null)
         {
             _currentFormat = format;
             CleanupCurrentViewer();
         }
 
-        switch (format)
+        if (isMarkdown)
         {
-            case ContentFormat.Html:
-                RenderAsHtml(content);
-                break;
-            case ContentFormat.Markdown:
-                RenderAsMarkdown(content);
-                break;
-            default:
-                RenderAsPlainText(content);
-                break;
+            RenderAsMarkdown(content);
         }
-    }
-
-    /// <summary>
-    /// 使用HTML渲染。
-    /// ⚠ 安全限制（2026-08-28 决策）：自动识别已禁用，仅当调用方显式设置 Format=Html 时才可达。
-    /// 当前实现把原始内容零消毒直接插值进模板交给 WebView 执行——启用前必须先实现
-    /// 标签/属性白名单消毒（建议 AngleSharp）并注入 CSP：
-    /// &lt;meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"&gt;
-    /// </summary>
-    private void RenderAsHtml(string htmlContent)
-    {
-        if (_webView == null)
+        else
         {
-            _webView = new NativeWebView
-            {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
-            };
-            _contentContainer!.Content = _webView;
+            RenderAsPlainText(content);
         }
-
-        // 如果不是完整的HTML文档，包装成完整的HTML
-        string fullHtml = htmlContent;
-        if (!htmlContent.TrimStart().StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) &&
-            !htmlContent.TrimStart().StartsWith("<html", StringComparison.OrdinalIgnoreCase))
-        {
-            fullHtml = $@"<!DOCTYPE html>
-<html>
-<head>
-    <meta charset='utf-8'>
-    <style>
-        body {{ 
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            padding: 8px;
-            margin: 0;
-            font-size: 14px;
-            line-height: 1.6;
-        }}
-        pre {{ 
-            background: #f5f5f5; 
-            padding: 8px; 
-            border-radius: 4px;
-            overflow-x: auto;
-        }}
-        code {{ 
-            background: #f5f5f5; 
-            padding: 2px 4px; 
-            border-radius: 2px;
-            font-family: 'Consolas', 'Monaco', monospace;
-        }}
-    </style>
-</head>
-<body>
-{htmlContent}
-</body>
-</html>";
-        }
-
-        _webView.NavigateToString(fullHtml);
     }
 
     /// <summary>
@@ -369,21 +263,10 @@ public class RichTextBlock : UserControl
     }
 
     /// <summary>
-    /// 清理当前查看器，释放原生资源
+    /// 清理当前查看器；下次按需重建
     /// </summary>
     private void CleanupCurrentViewer()
     {
-        // WebView 持有原生资源，必须 Dispose 避免内存泄漏
-        if (_webView is IDisposable disposableWebView)
-        {
-            if (_contentContainer != null && ReferenceEquals(_contentContainer.Content, _webView))
-            {
-                _contentContainer.Content = null;
-            }
-            try { disposableWebView.Dispose(); }
-            catch { /* 忽略 Dispose 异常 */ }
-        }
-        _webView = null;
         _markdownEngine = null;
         _textBlock = null;
     }

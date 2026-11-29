@@ -97,7 +97,7 @@
                 <Expander.Header>
                     <TextBlock Text="通用设置" Classes="card-title"/>
                 </Expander.Header>
-                    <StackPanel Spacing="{StaticResource LargeSpacing}" Margin="{StaticResource ExpanderContentPadding}">
+                    <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <!-- 主题 -->
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
                             <TextBlock Text="主题" Classes="form-label"/>
@@ -114,16 +114,8 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
-
                         <CheckBox IsChecked="{Binding UserSetting.Notification}"
                                   Content="开启通知"/>
-
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
 
                         <!-- 每日 AI 简报：唯一"用户未点击也会产生模型调用与费用"的路径，
                              故提供两级开关 + 明确的费用说明 -->
@@ -146,10 +138,6 @@
                                        TextWrapping="Wrap"/>
                         </StackPanel>
 
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
-
                         <!-- 告警中心：免打扰时段（标题与启用开关同行，时段行未启用时禁用置灰） -->
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
                             <TextBlock Text="告警中心"
@@ -168,6 +156,7 @@
                                           Content="启用免打扰时段"
                                           VerticalAlignment="Center"
                                           HorizontalAlignment="Left"/>
+                                <!-- 小时数只需要两位数字：数字框按内容取宽（80），窄窗下整行仍放得下 -->
                                 <StackPanel Orientation="Horizontal"
                                             Spacing="{StaticResource SmallSpacing}"
                                             Margin="{StaticResource SmallLeftMargin}"
@@ -177,23 +166,19 @@
                                                    Minimum="0"
                                                    Maximum="23"
                                                    Increment="1"
-                                                   Width="200"
+                                                   Width="80"
                                                    HorizontalAlignment="Left"/>
                                     <TextBlock Text="点至" VerticalAlignment="Center"/>
                                     <NumericUpDown Value="{Binding UserSetting.AlertQuietEndHour, Mode=TwoWay}"
                                                    Minimum="0"
                                                    Maximum="23"
                                                    Increment="1"
-                                                   Width="200"
+                                                   Width="80"
                                                    HorizontalAlignment="Left"/>
                                     <TextBlock Text="点（支持跨零点）" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>
-
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
 
                         <!-- 告警推送通道：飞书自定义机器人（进程外触达，关闭时不投递） -->
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
@@ -248,10 +233,6 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
-
                         <!-- 日志文件 -->
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
                             <TextBlock Text="日志文件"
@@ -277,7 +258,7 @@
                 <Expander.Header>
                     <TextBlock Text="模型与服务" Classes="card-title"/>
                 </Expander.Header>
-                    <StackPanel Spacing="{StaticResource LargeSpacing}" Margin="{StaticResource ExpanderContentPadding}">
+                    <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
                             <TextBlock Text="服务商"
                                        Classes="form-label"/>
@@ -361,7 +342,7 @@
                                                   Height="{StaticResource TinyIconSize}"
                                                   IsVisible="{Binding !IsLoadingModels}"/>
                                         <Path Data="{StaticResource LoadingIcon}"
-                                              Fill="White"
+                                              Fill="{StaticResource TextOnEmphasisBrush}"
                                               Width="{StaticResource TinyIconSize}"
                                               Height="{StaticResource TinyIconSize}"
                                               Classes="Spin"
@@ -377,10 +358,6 @@
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
-
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
 
                         <!-- 嵌入模型 -->
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
@@ -441,7 +418,7 @@
                                 </StackPanel>
                                 <TextBlock Text="注意：启用Web Search功能需要配置有效的API Key"
                                            FontSize="{StaticResource CaptionFontSize}"
-                                           Foreground="{DynamicResource ErrorBrush}"/>
+                                           Classes="form-hint"/>
                             </StackPanel>
                         </StackPanel>
 
@@ -464,7 +441,7 @@
                 <Expander.Header>
                     <TextBlock Text="市场与偏好" Classes="card-title"/>
                 </Expander.Header>
-                    <StackPanel Spacing="{StaticResource LargeSpacing}" Margin="{StaticResource ExpanderContentPadding}">
+                    <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <!-- 市场类型选择 -->
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
                             <TextBlock Text="市场类型" Classes="form-label"/>
@@ -525,10 +502,6 @@
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
 
-                        <!-- 分隔线 -->
-                        <Border Height="{StaticResource DividerHeight}"
-                                Background="{DynamicResource BorderBrush}"/>
-
                         <!-- 投资偏好 -->
                         <Grid ColumnDefinitions="*,16,*">
                             <!-- 风险承受能力 -->
@@ -567,7 +540,7 @@
                 <Expander.Header>
                     <TextBlock Text="知识库设置" Classes="card-title"/>
                 </Expander.Header>
-                    <StackPanel Spacing="{StaticResource LargeSpacing}" Margin="{StaticResource ExpanderContentPadding}">
+                    <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <!-- 是否加载知识库 -->
                         <CheckBox IsChecked="{Binding UserSetting.LoadKnowledge}"
                                   Content="加载知识库"/>
@@ -632,7 +605,7 @@
                 <Expander.Header>
                     <TextBlock Text="市场分析师角色设置" Classes="card-title"/>
                 </Expander.Header>
-                    <StackPanel Spacing="{StaticResource LargeSpacing}" Margin="{StaticResource ExpanderContentPadding}">
+                    <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <StackPanel Spacing="{StaticResource SmallSpacing}">
                             <TextBlock Text="选择参与分析讨论的角色" Classes="form-label"/>
                             <TextBlock Text="注意：启用的角色越多，消耗的Token越多"
@@ -676,13 +649,9 @@
                                                        VerticalAlignment="Center"/>
                                             <!-- 必需角色不可取消，勾选框呈禁用外观。
                                                  加标记避免被误读为"勾选未生效"。 -->
-                                            <Border Background="{DynamicResource SurfaceVariantBrush}"
-                                                    CornerRadius="{StaticResource TinyCornerRadius}"
-                                                    Padding="{StaticResource TagPadding}"
-                                                    VerticalAlignment="Center"
-                                                    IsVisible="{Binding IsRequired}">
-                                                <TextBlock Text="必需" Classes="caption"/>
-                                            </Border>
+                                            <controls:StatusTag Text="必需"
+                                                                Classes="info"
+                                                                IsVisible="{Binding IsRequired}"/>
                                         </StackPanel>
                                         <TextBlock Grid.Row="1" Grid.Column="1"
                                                    Text="{Binding Description}"

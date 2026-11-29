@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
 namespace MarketAssistant.Views.Controls;
@@ -14,7 +16,9 @@ namespace MarketAssistant.Views.Controls;
 /// 用单次 <see cref="Render"/> + 一个 16ms 定时器驱动，而不是挂 12 套 Animation：
 /// 粒子的位置/透明度每帧都在变，用动画系统反而要生成大量过渡对象。
 /// </summary>
-public class CelebrationBurst : Control
+/// <remarks>继承 TemplatedControl 只为拿到 Foreground：粒子颜色经 <c>DynamicResource AccentBrush</c> 绑定，
+/// 不在 <see cref="Render"/> 里每帧按字符串键查资源。</remarks>
+public class CelebrationBurst : TemplatedControl
 {
     private struct Particle
     {
@@ -37,6 +41,8 @@ public class CelebrationBurst : Control
     {
         IsHitTestVisible = false;
         IsVisible = false;
+        // 颜色跟随唯一强调色：v3 允许烟花是"表达"，但不允许引入第二个强调色或语义色装饰
+        this[!ForegroundProperty] = new DynamicResourceExtension("AccentBrush");
     }
 
     /// <summary>从控件中心播放一次扩散。重复调用会重置进度。</summary>
@@ -107,8 +113,8 @@ public class CelebrationBurst : Control
         var progress = Math.Clamp(_elapsed.TotalMilliseconds / MotionTokens.BurstDuration.TotalMilliseconds, 0, 1);
         var seconds = _elapsed.TotalSeconds;
 
-        // 颜色跟随唯一强调色：v3 允许烟花是"表达"，但不允许引入第二个强调色或语义色装饰
-        var brush = (IBrush)this.FindResource("AccentBrush")!;
+        // 颜色即控件的 Foreground（构造时绑到 AccentBrush），随主题资源解析
+        var brush = Foreground;
 
         // 先整体散开、后半程才开始变淡：粒子在最强时清晰可见，尾部才消融
         var opacity = progress < 0.45 ? 1 : 1 - (progress - 0.45) / 0.55;

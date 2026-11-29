@@ -19,7 +19,8 @@
             <ControlTemplate TargetType="controls:StatusTag">
                 <Border x:Name="PART_Surface"
                         CornerRadius="{StaticResource TinyCornerRadius}"
-                        Padding="{StaticResource TagPadding}">
+                        Padding="{StaticResource TagPadding}"
+                        IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                     <TextBlock x:Name="PART_Text"
                                Text="{TemplateBinding Text}"
                                FontSize="{StaticResource CaptionFontSize}"

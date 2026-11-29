@@ -6,7 +6,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MarketAssistant.ViewModels;
 using System.Collections.Specialized;
-using System.Linq;
 using System.Windows.Input;
 
 namespace MarketAssistant.Views.Components;

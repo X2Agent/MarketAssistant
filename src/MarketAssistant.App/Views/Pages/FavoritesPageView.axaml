@@ -111,8 +111,9 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <!-- 高密度表格视图（对齐 design.md 4.7 Dense Table）：列头点击排序，行双击进详情 -->
-            <DataGrid ItemsSource="{Binding Assets}"
+            <!-- 高密度表格视图（对齐 design.md 4.7 Dense Table）：列头点击排序，行双击或选中后按 Enter 进详情 -->
+            <DataGrid x:Name="AssetsGrid"
+                      ItemsSource="{Binding Assets}"
                       IsVisible="{Binding IsTableView}"
                       Margin="{StaticResource PagePadding}"
                       AutoGenerateColumns="False"
@@ -123,7 +124,7 @@
                       DoubleTapped="OnGridRowDoubleTapped">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="代码" Binding="{Binding Code}"
-                                        FontFamily="{StaticResource DataFontFamily}" Width="Auto"/>
+                                        Width="Auto"/>
                     <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="*"/>
                     <DataGridTextColumn Header="现价" Binding="{Binding CurrentPrice}"
                                         SortMemberPath="PriceValue"
@@ -149,20 +150,16 @@
                     <DataGridTemplateColumn Header="操作" Width="Auto">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate x:DataType="assets:AssetInfo">
-                                <Button Width="{StaticResource TinyIconButtonSize}"
-                                        Height="{StaticResource TinyIconButtonSize}"
-                                        Background="Transparent"
-                                        BorderThickness="{StaticResource NoBorderThickness}"
-                                        Padding="{StaticResource NoPadding}"
-                                        Cursor="Hand"
+                                <Button Classes="btn-icon-sm"
                                         ToolTip.Tip="移出自选"
+                                        AutomationProperties.Name="移出自选"
                                         HorizontalAlignment="Center"
                                         Command="{Binding $parent[DataGrid].((vm:FavoritesPageViewModel)DataContext).RemoveFavoriteCommand}"
                                         CommandParameter="{Binding .}">
-                                    <PathIcon Data="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"
+                                    <!-- 图标继承按钮前景：静止中性、悬停加深。删除的破坏性由确认弹窗承担 -->
+                                    <PathIcon Data="{StaticResource TrashIcon}"
                                               Width="{StaticResource TinyIconSize}"
-                                              Height="{StaticResource TinyIconSize}"
-                                              Foreground="{DynamicResource ErrorBrush}"/>
+                                              Height="{StaticResource TinyIconSize}"/>
                                 </Button>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>

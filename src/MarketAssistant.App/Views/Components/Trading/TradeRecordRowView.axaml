@@ -73,8 +73,7 @@
             <!-- AI 决策推理：默认折叠，不占列表高度 -->
             <Expander Classes="inline"
                       Header="AI 决策推理"
-                      IsVisible="{Binding AIReasoning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                      HorizontalAlignment="Stretch">
+                      IsVisible="{Binding AIReasoning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <TextBlock Text="{Binding AIReasoning}"
                            TextWrapping="Wrap"
                            Classes="caption"

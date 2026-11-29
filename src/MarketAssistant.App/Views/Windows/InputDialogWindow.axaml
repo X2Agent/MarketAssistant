@@ -32,9 +32,11 @@
                         HorizontalAlignment="Right"
                         Spacing="{StaticResource SmallSpacing}"
                         Margin="{StaticResource TinyTopMargin}">
+                <!-- IsCancel：焦点落在按钮上时 Esc 也能取消（输入框内的 Esc 由代码后置处理并标记 Handled，不会重复） -->
                 <Button Name="CancelButton"
                         Content="取消"
                         Classes="btn-secondary"
+                        IsCancel="True"
                         MinWidth="{StaticResource SmallButtonMinWidth}"
                         Click="OnCancelClick"/>
                 <Button Name="OkButton"

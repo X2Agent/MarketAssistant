@@ -5,7 +5,9 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using CommunityToolkit.Mvvm.Input;
 using MarketAssistant.Applications.Charts.Models;
+using MarketAssistant.ViewModels;
 using MarketAssistant.Views.Controls;
 
 namespace MarketAssistant.Views.Components;
@@ -22,10 +24,7 @@ public class KLineChartView : UserControl
     private readonly SemaphoreSlim _updateSemaphore = new(1, 1);
     private NativeWebView? _webView;
     private Grid? _rootGrid;
-    private StackPanel? _loadingPanel;
-    private StackPanel? _errorPanel;
-    private TextBlock? _errorText;
-    private Button? _retryButton;
+    private StateOverlayView? _overlay;
 
     public static readonly StyledProperty<IEnumerable<KLineData>?> DataProperty =
         AvaloniaProperty.Register<KLineChartView, IEnumerable<KLineData>?>(nameof(Data));
@@ -189,66 +188,17 @@ public class KLineChartView : UserControl
         grid[!Grid.BackgroundProperty] = new DynamicResourceExtension("CardBackgroundBrush");
         _rootGrid = grid;
 
-        _loadingPanel = new StackPanel
+        // 加载 / 失败态统一走 StateOverlayView（与各页面同一套呈现：点阵、文案、重试），不在这里手写提示面板。
+        // 它必须排在 WebView 之前：失败 / 加载时 WebView 隐藏，浮层才露出来
+        _overlay = new StateOverlayView
         {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = true,
-            Spacing = 12
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            State = LoadState.Loading,
+            RetryText = "重试",
+            RetryCommand = new AsyncRelayCommand(InitializeChartAsync),
         };
-        var loadingDots = new LoadingDots
-        {
-            DotSize = 8,
-            DotSpacing = 6,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        var loadingText = new TextBlock
-        {
-            Text = "正在加载图表...",
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        loadingText[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("BodySmFontSize");
-        loadingText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush");
-        _loadingPanel.Children.Add(loadingDots);
-        _loadingPanel.Children.Add(loadingText);
-
-        _errorPanel = new StackPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false,
-            Spacing = 12
-        };
-        var errorTitle = new TextBlock
-        {
-            Text = "图表加载失败",
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        errorTitle[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("BodySmFontSize");
-        errorTitle[!TextBlock.FontWeightProperty] = new DynamicResourceExtension("WeightTitle");
-        errorTitle[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("DangerPanelTextBrush");
-        _errorPanel.Children.Add(errorTitle);
-
-        _errorText = new TextBlock
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap
-        };
-        _errorText[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("CaptionFontSize");
-        _errorText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("TextSecondaryBrush");
-        _errorPanel.Children.Add(_errorText);
-
-        _retryButton = new Button
-        {
-            Content = "重试",
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        _retryButton.Classes.Add("btn-secondary");
-        _retryButton.Click += (s, e) => _ = InitializeChartAsync();
-        _errorPanel.Children.Add(_retryButton);
-
-        grid.Children.Add(_loadingPanel);
-        grid.Children.Add(_errorPanel);
+        grid.Children.Add(_overlay);
         Content = grid;
     }
 
@@ -346,8 +296,7 @@ public class KLineChartView : UserControl
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_loadingPanel != null) _loadingPanel.IsVisible = true;
-            if (_errorPanel != null) _errorPanel.IsVisible = false;
+            if (_overlay != null) _overlay.State = LoadState.Loading;
             if (_webView != null) _webView.IsVisible = false;
         });
     }
@@ -356,7 +305,7 @@ public class KLineChartView : UserControl
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_loadingPanel != null) _loadingPanel.IsVisible = false;
+            if (_overlay != null) _overlay.State = LoadState.Idle;
             if (_webView != null) _webView.IsVisible = true;
         });
     }
@@ -365,10 +314,12 @@ public class KLineChartView : UserControl
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_errorPanel != null) _errorPanel.IsVisible = true;
-            if (_loadingPanel != null) _loadingPanel.IsVisible = false;
+            if (_overlay != null)
+            {
+                _overlay.Message = message;
+                _overlay.State = LoadState.Failed;
+            }
             if (_webView != null) _webView.IsVisible = false;
-            if (_errorText != null) _errorText.Text = message;
         });
     }
 

@@ -308,7 +308,8 @@ public partial class AdaptiveCardView : UserControl
         var border = new Border
         {
             Height = 100,
-            CornerRadius = new CornerRadius(4),
+            // 6：与 TinyCornerRadius 同值（x:Double 不能直接给 CornerRadius 属性，字面量与令牌同步）
+            CornerRadius = new CornerRadius(6),
             Child = textBlock
         };
         border[!Border.BackgroundProperty] = new DynamicResourceExtension("SurfaceVariantBrush");

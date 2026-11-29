@@ -162,6 +162,11 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty] private bool _isMonitorRunning;
 
+    /// <summary>监控状态标签文案。</summary>
+    public string MonitorStatusText => IsMonitorRunning ? "监控运行中" : "监控未启动";
+
+    partial void OnIsMonitorRunningChanged(bool value) => OnPropertyChanged(nameof(MonitorStatusText));
+
     public StrategyConfigViewModel(
         TradingStrategyService strategyService,
         TradingDataService dataService,

@@ -32,6 +32,12 @@ public partial class TelegraphNewsViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isNewsEmpty;
 
+    /// <summary>供 StateOverlayView 绑定：已收到推送但列表为空 → Empty，否则不显示浮层。
+    /// 与基类的 OverlayState（整页数据加载态）无关，快讯是推送式、没有加载与失败态。</summary>
+    public LoadState NewsOverlayState => IsNewsEmpty ? LoadState.Empty : LoadState.Idle;
+
+    partial void OnIsNewsEmptyChanged(bool value) => OnPropertyChanged(nameof(NewsOverlayState));
+
     public ObservableCollection<Telegram> Telegraphs { get; } = [];
 
     public IAsyncRelayCommand<Telegram> OpenNewsCommand { get; }

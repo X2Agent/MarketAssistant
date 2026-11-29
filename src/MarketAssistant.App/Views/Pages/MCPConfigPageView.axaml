@@ -15,7 +15,6 @@
         <converts:RadioButtonEqualityConverter x:Key="RadioButtonEqualityConverter"/>
         <converts:EnumDescriptionConverter x:Key="EnumDescriptionConverter"/>
         <GridLength x:Key="ServerListWidth">280</GridLength>
-        <Thickness x:Key="ChipPadding">4,0</Thickness>
     </UserControl.Resources>
 
     <Design.DataContext>
@@ -118,14 +117,7 @@
                                                        TextTrimming="CharacterEllipsis"
                                                        MaxLines="2"/>
                                             
-                                            <Border Background="{DynamicResource SurfaceVariantBrush}"
-                                                    HorizontalAlignment="Left"
-                                                    CornerRadius="{StaticResource TinyCornerRadius}"
-                                                    Padding="{StaticResource ChipPadding}">
-                                                <TextBlock Text="{Binding TransportType}" 
-                                                           FontSize="{StaticResource CaptionFontSize}" 
-                                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                            </Border>
+                                            <controls:StatusTag Text="{Binding TransportType}" Classes="info"/>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
@@ -143,7 +135,7 @@
                                        HorizontalAlignment="Center"/>
                             <TextBlock Text="点击上方按钮添加" 
                                        FontSize="{StaticResource CaptionFontSize}"
-                                       Foreground="{DynamicResource TextDisabledBrush}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center"/>
                         </StackPanel>
                 </Grid>
@@ -166,16 +158,13 @@
                                 <Button Grid.Column="1"
                                         Command="{Binding RefreshAuditCommand}"
                                         Content="刷新"
-                                        Background="Transparent"
-                                        Foreground="{StaticResource AccentBrush}"
-                                        FontSize="{StaticResource CaptionFontSize}"
-                                        Padding="{StaticResource ChipPadding}"/>
+                                        Classes="btn-ghost btn-sm"/>
                             </Grid>
                             <TextBlock IsVisible="{Binding HasNoAuditEntries}"
                                        Text="暂无审计记录。工具在会话中加载后在此显示。"
                                        TextWrapping="Wrap"
                                        FontSize="{StaticResource CaptionFontSize}"
-                                       Foreground="{DynamicResource TextDisabledBrush}"/>
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <ItemsControl ItemsSource="{Binding AuditEntries}"
                                           IsVisible="{Binding HasAuditEntries}"
                                           MaxHeight="180">
@@ -188,6 +177,7 @@
                                     <DataTemplate x:DataType="mcp:McpToolAuditEntry">
                                         <StackPanel Spacing="0">
                                             <TextBlock TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis"
                                                        FontSize="{StaticResource CaptionFontSize}"
                                                        Foreground="{DynamicResource TextPrimaryBrush}">
                                                 <Run Text="{Binding EventType, Converter={StaticResource EnumDescriptionConverter}}"/>
@@ -197,8 +187,9 @@
                                                 <Run Text="{Binding ToolName}"/>
                                             </TextBlock>
                                             <TextBlock TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis"
                                                        FontSize="{StaticResource CaptionFontSize}"
-                                                       Foreground="{DynamicResource TextDisabledBrush}">
+                                                       Foreground="{DynamicResource TextSecondaryBrush}">
                                                 <Run Text="{Binding Category}"/>
                                                 <Run Text=" · "/>
                                                 <Run Text="{Binding Timestamp, StringFormat='{}{0:MM-dd HH:mm}'}"/>
@@ -332,7 +323,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding IsSelected}" Margin="{StaticResource TinyVerticalMargin}">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
                                                     <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource WeightTitle}"/>
                                                     <TextBlock Text="{Binding Description}"
                                                                FontSize="{StaticResource CaptionFontSize}"
@@ -365,35 +356,19 @@
                                     Spacing="{StaticResource SmallSpacing}"
                                     VerticalAlignment="Center"
                                     IsVisible="{Binding IsTesting}">
-                            <ProgressBar IsIndeterminate="True" 
-                                         Width="{StaticResource ProgressBarWidth}" 
-                                         Height="{StaticResource TinySpacing}"
-                                         VerticalAlignment="Center"/>
+                            <!-- "进行中"用加载点阵表达；横向 ProgressBar 冒充转圈会被主题 MinWidth 撑成 200px 横条 -->
+                            <controls:LoadingDots VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding TestStatus}" 
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                         
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding TestStatus}"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   VerticalAlignment="Center"
-                                   IsVisible="{Binding !IsTesting}"
-                                   Classes.test-success="{Binding IsTestStatusSuccessful}"
-                                   Classes.test-warning="{Binding IsTestStatusWarning}"
-                                   Classes.test-failed="{Binding IsTestStatusFailed}">
-                            <TextBlock.Styles>
-                                <Style Selector="TextBlock.test-success">
-                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
-                                </Style>
-                                <Style Selector="TextBlock.test-warning">
-                                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
-                                </Style>
-                                <Style Selector="TextBlock.test-failed">
-                                    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
-                                </Style>
-                            </TextBlock.Styles>
-                        </TextBlock>
+                        <controls:StatusTag Grid.Column="0"
+                                            Text="{Binding TestStatus}"
+                                            IsVisible="{Binding !IsTesting}"
+                                            Classes.success="{Binding IsTestStatusSuccessful}"
+                                            Classes.warning="{Binding IsTestStatusWarning}"
+                                            Classes.danger="{Binding IsTestStatusFailed}"/>
                         
                         <!-- 按钮组 -->
                         <WrapPanel Grid.Column="1"

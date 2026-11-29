@@ -89,5 +89,8 @@ public partial class MessageDialogWindow : Window
         public bool IsPrimary { get; } = isPrimary;
         public bool IsDanger { get; } = isDanger;
         public bool IsCancel { get; } = isCancel;
+
+        /// <summary>既非主按钮也非危险按钮的按钮（如「取消」），用次要样式。</summary>
+        public bool IsSecondary => !IsPrimary && !IsDanger;
     }
 }

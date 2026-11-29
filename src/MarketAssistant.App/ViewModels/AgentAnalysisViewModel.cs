@@ -823,6 +823,15 @@ public partial class AnalystRunItemViewModel : ObservableObject
     /// <summary>等待执行的灰色静默点</summary>
     public bool IsPending => Status == AnalystRunStatus.Pending;
 
+    /// <summary>状态文字：圆点之外再给文字，状态不只靠颜色传达</summary>
+    public string StatusText => Status switch
+    {
+        AnalystRunStatus.Running => "运行中",
+        AnalystRunStatus.Completed => "完成",
+        AnalystRunStatus.Failed => "失败",
+        _ => "等待",
+    };
+
     public static AnalystRunItemViewModel From(AnalystRunSnapshot snapshot)
     {
         var item = new AnalystRunItemViewModel { DisplayName = snapshot.DisplayName };
@@ -879,6 +888,7 @@ public partial class AnalystRunItemViewModel : ObservableObject
         OnPropertyChanged(nameof(IsFailed));
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsPending));
+        OnPropertyChanged(nameof(StatusText));
 
         HasTokenUsage = snapshot.HasTokenUsage;
         TokensText = snapshot.HasTokenUsage

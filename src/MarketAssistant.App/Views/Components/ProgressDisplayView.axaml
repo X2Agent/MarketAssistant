@@ -57,7 +57,7 @@
     
     <Border Background="{DynamicResource CardBackgroundBrush}"
             BorderThickness="{StaticResource NoBorderThickness}"
-            CornerRadius="{StaticResource DefaultCornerRadius}"
+            CornerRadius="{StaticResource CardCornerRadius}"
             Padding="{StaticResource ProgressDialogPadding}"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
@@ -128,7 +128,7 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:AnalystRunItemViewModel">
                         <Border Classes="analystRow">
-                            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
                                 <Grid Grid.Column="0" Width="{StaticResource IndicatorSize}" Height="{StaticResource IndicatorSize}" VerticalAlignment="Center">
                                     <!-- 运行中：呼吸点 -->
                                     <Ellipse Width="{StaticResource StatusDotSize}" Height="{StaticResource StatusDotSize}"
@@ -155,7 +155,14 @@
                                            VerticalAlignment="Center"
                                            FontSize="{StaticResource CaptionFontSize}"
                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <!-- 状态文字：圆点之外再给文字，状态不只靠颜色传达 -->
                                 <TextBlock Grid.Column="2"
+                                           Text="{Binding StatusText}"
+                                           VerticalAlignment="Center"
+                                           Margin="{StaticResource SmallRightMargin}"
+                                           FontSize="{StaticResource CaptionFontSize}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Grid.Column="3"
                                            Text="{Binding TokensText}"
                                            VerticalAlignment="Center"
                                            Margin="{StaticResource SmallRightMargin}"
@@ -164,7 +171,7 @@
                                            ToolTip.Tip="该分析师累计 Token 用量"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                            IsVisible="{Binding HasTokenUsage}"/>
-                                <TextBlock Grid.Column="3"
+                                <TextBlock Grid.Column="4"
                                            Text="{Binding ElapsedText}"
                                            VerticalAlignment="Center"
                                            FontSize="{StaticResource CaptionFontSize}"

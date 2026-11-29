@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Transformation;
 
 namespace MarketAssistant.Views.Controls;
@@ -41,7 +42,7 @@ public class KnobPill : Border
 
     public KnobPill()
     {
-        CornerRadius = new CornerRadius(8);
+        this[!CornerRadiusProperty] = new DynamicResourceExtension("SmallCornerRadius");
         RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
         RenderTransform = Identity;
     }

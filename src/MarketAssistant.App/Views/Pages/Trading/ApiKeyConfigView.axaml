@@ -6,7 +6,6 @@
              xmlns:controls="using:MarketAssistant.Views.Controls"
              xmlns:converters="using:MarketAssistant.Converters"
              mc:Ignorable="d" d:DesignWidth="500" d:DesignHeight="600"
-             xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              x:Class="MarketAssistant.Views.Pages.Trading.ApiKeyConfigView"
              x:DataType="vm:ApiKeyConfigViewModel">
 
@@ -68,9 +67,10 @@
                              PasswordChar="●"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                    <!-- 同一页签内主按钮位留给「创建策略」，保存类操作用次要按钮 -->
                     <Button Content="保存密钥"
                             Command="{Binding SaveCommand}"
-                            Classes="btn-primary"/>
+                            Classes="btn-secondary"/>
                     <Button Content="清除密钥"
                             Command="{Binding ClearCommand}"
                             Classes="btn-danger"/>

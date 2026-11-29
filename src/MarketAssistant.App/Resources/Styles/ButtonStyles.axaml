@@ -152,6 +152,29 @@
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     </Style>
 
+    <!-- ===== 强调实底图标按钮：图标本身就是主操作（聊天发送）=====
+         必须声明在 btn-icon 之后：两者都设 Background，后声明者胜出。
+         不要用 btn-primary + btn-icon 组合，那会被 btn-icon 的 Transparent 盖掉。 -->
+    <Style Selector="Button.btn-icon-primary">
+        <Setter Property="Width" Value="{StaticResource IconButtonSize}"/>
+        <Setter Property="Height" Value="{StaticResource IconButtonSize}"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+        <Setter Property="Foreground" Value="{StaticResource TextOnEmphasisBrush}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="CornerRadius" Value="{StaticResource SmallCornerRadius}"/>
+    </Style>
+    <Style Selector="Button.btn-icon-primary:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource AccentHoverBrush}"/>
+    </Style>
+    <Style Selector="Button.btn-icon-primary:pressed /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource AccentPressedBrush}"/>
+    </Style>
+    <Style Selector="Button.btn-icon-primary:disabled">
+        <Setter Property="Opacity" Value="0.4"/>
+    </Style>
+
     <!-- ================================================================== -->
     <!-- 场景按钮：按业务语义命名的变体（非兼容层，均在页面中实际使用）        -->
     <!-- ================================================================== -->

@@ -60,7 +60,6 @@
                  PlaceholderText="输入资产代码或名称"
                  Text="{Binding Search.SearchQuery, Mode=TwoWay}"
                  Foreground="{DynamicResource TextPrimaryBrush}"
-                 FontSize="{StaticResource BodyFontSize}"
                  KeyDown="StockSearchBox_KeyDown"/>
         <Popup x:Name="SearchResultsPopup"
                PlacementTarget="{Binding #StockSearchBox}"
@@ -227,8 +226,7 @@
                     <Grid ColumnDefinitions="*,Auto,Auto">
                         <TextBlock Grid.Column="0"
                                    Text="7*24小时快讯"
-                                   FontSize="{StaticResource BodyFontSize}" 
-                                   FontWeight="{DynamicResource WeightTitle}"/>
+                                   Classes="card-title"/>
 
                         <!-- 每日简报入口：与快讯同属资讯域（简报是快讯+自选的 AI 解读），
                              置于同一卡片标题栏语义自洽，也不占用首页黄金位置。
@@ -259,7 +257,7 @@
                         <controls:SkeletonList.ItemTemplate>
                             <DataTemplate>
                                 <controls:SkeletonCard Variant="Row">
-                                    <StackPanel Spacing="6">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}">
                                         <controls:SkeletonLines Row="BodySm" LineWidths="220"/>
                                         <controls:SkeletonLines Row="Caption" LineWidths="*,260" Spacing="2"/>
                                         <controls:SkeletonLines Row="Caption" LineWidths="120" Margin="0,2,0,0"/>
@@ -269,18 +267,10 @@
                         </controls:SkeletonList.ItemTemplate>
                     </controls:SkeletonList>
 
-                    <!-- 空态：已收到推送但无内容 -->
-                    <StackPanel HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Spacing="{StaticResource SmallSpacing}"
-                                IsVisible="{Binding News.IsNewsEmpty}">
-                        <svg:Svg Path="/Assets/Images/empty_data.svg"
-                                 Width="48"
-                                 Height="48"
-                                 HorizontalAlignment="Center"/>
-                        <TextBlock Text="暂无快讯" Classes="form-label"
-                                   HorizontalAlignment="Center"/>
-                    </StackPanel>
+                    <!-- 空态：已收到推送但无内容。走统一的 StateOverlayView（它自管 IsVisible） -->
+                    <controls:StateOverlayView State="{Binding News.NewsOverlayState}"
+                                               Message="暂无快讯"
+                                               ShowLoading="False"/>
 
                     <ScrollViewer IsVisible="{Binding !News.IsAwaitingFirstNews}">
                         <ItemsControl ItemsSource="{Binding News.Telegraphs}">
@@ -298,7 +288,7 @@
                                         AutomationProperties.Name="{Binding Title}">
                                     <Grid ColumnDefinitions="*,Auto">
                                         <!-- 左侧内容 -->
-                                        <StackPanel Grid.Column="0" Spacing="6">
+                                        <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
                                             <TextBlock Text="{Binding Title}"
                                                        Classes="body-sm news-title"
                                                        TextWrapping="Wrap"/>
@@ -316,14 +306,7 @@
                                                 </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="x:String">
-                                                        <Border Background="{DynamicResource SurfaceVariantBrush}"
-                                                                BorderThickness="{StaticResource NoBorderThickness}"
-                                                                CornerRadius="{StaticResource TinyCornerRadius}"
-                                                                Padding="{StaticResource TagPadding}"
-                                                                Margin="0,0,4,4">
-                                                            <TextBlock Text="{Binding .}"
-                                                                       Classes="caption"/>
-                                                        </Border>
+                                                        <controls:StatusTag Text="{Binding .}" Margin="{StaticResource TinyMargin}"/>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>

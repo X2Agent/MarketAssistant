@@ -21,7 +21,7 @@
 
     <Grid>
         <ScrollViewer Padding="{StaticResource PagePadding}"
-                      IsVisible="{Binding !IsInitialLoading}">
+                      IsVisible="{Binding IsReady}">
         <StackPanel Spacing="{StaticResource DefaultSpacing}">
 
             <!-- 页签内标题：父级「交易终端」已是页面级标题，这里用小一级的卡片标题 -->

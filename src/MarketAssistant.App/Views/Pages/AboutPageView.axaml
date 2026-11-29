@@ -3,7 +3,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MarketAssistant.ViewModels"
-             xmlns:converts="using:MarketAssistant.Converters"
              xmlns:controls="using:MarketAssistant.Views.Controls"
 			 xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
@@ -23,20 +22,14 @@
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Grid.Column="0"
                                    Text="关于我们"
-                                   FontSize="{StaticResource BodyFontSize}"
-                                   FontWeight="{DynamicResource WeightTitle}"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   Classes="card-title"
                                    VerticalAlignment="Center"/>
                         <Button Grid.Column="1"
-                                Background="Transparent"
-                                BorderThickness="{StaticResource NoBorderThickness}"
-                                Padding="{StaticResource NoPadding}"
-                                Width="{StaticResource SmallIconSize}"
-                                Height="{StaticResource SmallIconSize}"
+                                Classes="btn-icon"
                                 ToolTip.Tip="在 GitHub 上查看源码"
+                                AutomationProperties.Name="在 GitHub 上查看源码"
                                 Command="{Binding OpenGitHubCommand}">
                             <PathIcon Data="{StaticResource GithubIcon}"
-                                      Foreground="{DynamicResource TextSecondaryBrush}"
                                       Width="{StaticResource SmallIconSize}"
                                       Height="{StaticResource SmallIconSize}"/>
                         </Button>
@@ -47,9 +40,10 @@
                     <!-- Logo -->
                     <Border Grid.Column="0"
                             Background="{DynamicResource SurfaceVariantBrush}"
-                            CornerRadius="{StaticResource DefaultCornerRadius}"
+                            CornerRadius="{StaticResource CardCornerRadius}"
                             Padding="{StaticResource DefaultCardPadding}"
-                            BorderThickness="{StaticResource NoBorderThickness}">
+                            BorderThickness="{StaticResource NoBorderThickness}"
+                            ClipToBounds="True">
                         <Image Source="avares://MarketAssistant/Assets/logo_ui.png"
                                Width="{StaticResource LogoSize}"
                                Height="{StaticResource LogoSize}"
@@ -62,23 +56,11 @@
                                 Spacing="{StaticResource SmallSpacing}"
                                 Margin="{StaticResource HorizontalMargin}">
                         <TextBlock Text="{Binding AppName}"
-                                   FontSize="{StaticResource TitleFontSize}"
-                                   FontWeight="{DynamicResource WeightTitle}"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock Text="{Binding Description}" Classes="form-label"
+                                   Classes="title"/>
+                        <TextBlock Text="{Binding Description}" Classes="body-sm"
                                    TextWrapping="Wrap"/>
-                        <Border Background="{StaticResource AccentBrush}"
-                                CornerRadius="{StaticResource TinyCornerRadius}"
-                                Padding="{StaticResource TinyPadding}"
-                                BorderThickness="{StaticResource NoBorderThickness}"
-                                HorizontalAlignment="Left">
-                            <TextBlock Text="{Binding Version}"
-                                       FontSize="{StaticResource CaptionFontSize}"
-                                       Foreground="{StaticResource TextOnEmphasisBrush}"
-                                       FontWeight="{DynamicResource WeightTitle}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Border>
+                        <!-- 版本号是说明性信息，用 info 标签；强调色实底只留给主按钮 -->
+                        <controls:StatusTag Text="{Binding Version}" Classes="info"/>
                         <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
                             <TextBlock Text="{Binding Company}"
                                        FontSize="{StaticResource CaptionFontSize}"
@@ -109,9 +91,6 @@
                         <!-- 检查更新是常驻的中性操作；发现新版本后，下面的「下载更新」才是本页唯一的主操作 -->
                         <Button Content="检查更新"
                                 Classes="btn-secondary"
-                                FontSize="{StaticResource CaptionFontSize}"
-                                FontWeight="{DynamicResource WeightTitle}"
-                                Height="{StaticResource UpdateButtonHeight}"
                                 HorizontalAlignment="Stretch"
                                 Command="{Binding CheckUpdateCommand}"
                                 IsEnabled="{Binding IsCheckingUpdate, Converter={x:Static BoolConverters.Not}}"/>
@@ -119,9 +98,6 @@
                         <!-- 下载更新按钮 -->
                         <Button Content="下载更新"
                                 Classes="btn-primary"
-                                FontSize="{StaticResource CaptionFontSize}"
-                                FontWeight="{DynamicResource WeightTitle}"
-                                Height="{StaticResource UpdateButtonHeight}"
                                 HorizontalAlignment="Stretch"
                                 Command="{Binding DownloadUpdateCommand}"
                                 IsVisible="{Binding HasNewVersion}"
@@ -148,11 +124,10 @@
                                    FontSize="{StaticResource BodySmFontSize}"
                                    FontWeight="{DynamicResource WeightTitle}"
                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <!-- 最新版本号保持主文字色：「有新版本」由下方的「下载更新」主按钮与状态文案表达 -->
                         <TextBlock Grid.Column="1"
                                    Text="{Binding LatestVersion}"
-                                   FontSize="{StaticResource BodySmFontSize}"
-                                   Foreground="{StaticResource SuccessBrush}"
-                                   FontWeight="{DynamicResource WeightTitle}"
+                                   Classes="body-sm"
                                    Margin="{StaticResource TinyMargin}"/>
                     </Grid>
 
@@ -162,7 +137,7 @@
                                FontWeight="{DynamicResource WeightTitle}"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                Margin="{StaticResource SmallTopMargin}"/>
-                    <Border Background="{DynamicResource ItemBackgroundBrush}"
+                    <Border Background="{DynamicResource SunkenBackgroundBrush}"
                             CornerRadius="{StaticResource CardCornerRadius}"
                             Padding="{StaticResource DefaultCardPadding}"
                             BorderThickness="{StaticResource NoBorderThickness}">
@@ -183,8 +158,7 @@
                 <ItemsControl ItemsSource="{Binding FeatureItems}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:FeatureItem">
-                            <Border Classes="feature-item"
-                                    Margin="{StaticResource SmallBottomMargin}">
+                            <Border Classes="feature-item">
                                 <Grid ColumnDefinitions="Auto, *, Auto">
                                     <!-- 图标容器 -->
                                     <Border Grid.Column="0"

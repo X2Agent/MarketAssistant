@@ -63,6 +63,14 @@
            EaseInStandard  -> CubicEaseIn
            EaseSpring      -> BackEaseOut（振幅 0.15 ≈ 12% 过冲） -->
 
+    <!-- ========== 循环指示动画（文档化例外，不设令牌）==========
+         Avalonia 资源不支持 TimeSpan 令牌，而 Animation.Duration / Delay 不能绑定，
+         所以这几处的循环时长只能写成字面量，统一在此登记，改动时保持一致：
+           · 加载点阵 LoadingDots：周期 1.2s，三点错开 0.2s
+           · 运行中呼吸点 Ellipse.PulseDot（StatusStyles）：周期 1.2s
+           · 骨架呼吸 Border.skeleton（SkeletonStyles）：周期 1.6s，淡出过渡 0.6s
+           · 通知窗口滑入 NotificationWindow：300ms（窗口级入场，整宽位移是刻意的例外） -->
+
     <!-- 位移：v3 取消 hover lift，也没有拖拽排序，故不提供位移令牌。
          入场如果需要极小位移，在具体动画里直接写内联 KeyFrame。 -->
 

@@ -5,9 +5,9 @@ namespace MarketAssistant.Views.Controls;
 /// <summary>
 /// 内容格式探测。
 ///
-/// 从 RichTextBlock 中抽出，供"选择哪种渲染器"的调用方共用：
+/// 从 RichTextBlock 中抽出，供"选择哪种渲染器"的调用方（RichTextBlock、ChatMessageAdapter）共用：
 /// 纯文本类内容走 StreamingTextReveal（可逐字模糊揭示），
-/// 含 Markdown 语法或结构化卡片的内容仍走 RichTextBlock / 卡片渲染器。
+/// 含 Markdown 语法的内容走 RichTextBlock。
 /// </summary>
 public static class ContentFormatDetector
 {

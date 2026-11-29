@@ -28,7 +28,7 @@
         <Style Selector="Border.q-card">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
             <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}"/>
-            <Setter Property="CornerRadius" Value="{StaticResource DefaultCornerRadius}"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}"/>
             <Setter Property="Padding" Value="{StaticResource DefaultCardPadding}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Transitions">
@@ -144,6 +144,7 @@
                                     Classes="btn-primary"
                                     MinWidth="{StaticResource MediumButtonMinWidth}"/>
                             <Button Content="清除"
+                                    Classes="btn-secondary"
                                     Command="{Binding ClearContentCommand}"
                                     MinWidth="{StaticResource SmallButtonMinWidth}"/>
                         </StackPanel>
@@ -433,7 +434,7 @@
                                                 <!-- 现价与当日涨跌来自筛选快照（涨跌挂在标签行，不增加行高）；
                                                      目标价红、止损价绿（涨红跌绿）；空值显示破折号 -->
                                                 <Grid ColumnDefinitions="*,*,*,*">
-                                                    <StackPanel Grid.Column="0" Spacing="{StaticResource CompactSpacing}">
+                                                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
                                                         <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
                                                             <TextBlock Text="现价" Classes="caption"/>
                                                             <TextBlock Text="{Binding ChangeText}"
@@ -444,19 +445,19 @@
                                                         <TextBlock Text="{Binding CurrentPriceText}"
                                                                    Classes="num rec-emphasis"/>
                                                     </StackPanel>
-                                                    <StackPanel Grid.Column="1" Spacing="{StaticResource CompactSpacing}">
+                                                    <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
                                                         <TextBlock Text="目标价" Classes="caption"/>
                                                         <TextBlock Text="{Binding TargetPriceText}"
                                                                    Classes="num rec-emphasis"
                                                                    Foreground="{StaticResource BullishBrush}"/>
                                                     </StackPanel>
-                                                    <StackPanel Grid.Column="2" Spacing="{StaticResource CompactSpacing}">
+                                                    <StackPanel Grid.Column="2" Spacing="{StaticResource TinySpacing}">
                                                         <TextBlock Text="止损价" Classes="caption"/>
                                                         <TextBlock Text="{Binding StopLossText}"
                                                                    Classes="num rec-emphasis"
                                                                    Foreground="{StaticResource BearishBrush}"/>
                                                     </StackPanel>
-                                                    <StackPanel Grid.Column="3" Spacing="{StaticResource CompactSpacing}">
+                                                    <StackPanel Grid.Column="3" Spacing="{StaticResource TinySpacing}">
                                                         <TextBlock Text="预期收益" Classes="caption"/>
                                                         <TextBlock Text="{Binding ExpectedReturnText}"
                                                                    Classes="num rec-emphasis"

@@ -17,9 +17,20 @@
 
     <UserControl.Resources>
         <converts:PriceChangeColorConverter x:Key="PriceChangeColorConverter"/>
+        <!-- 头卡标题最大宽度：名称按内容宽排版，超长（如基金全称）到此宽度截断，避免把右侧按钮挤出卡片 -->
+        <x:Double x:Key="AssetNameMaxWidth">280</x:Double>
     </UserControl.Resources>
 
     <UserControl.Styles>
+        <!-- 窄窗（主窗口 <1024px 把导航收成图标轨，由 MainWindow 给 ShellGrid 挂 compact 类）：
+             头卡一整行放不下，隐藏数据时效说明与操作按钮文字，只留图标 -->
+        <Style Selector="Grid.compact TextBlock.header-disclaimer">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Grid.compact TextBlock.header-action-label">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+
         <!-- 右栏区块：卡片表面，无边框，靠表面色阶与页面区分 -->
         <Style Selector="Border.rightSection">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
@@ -68,15 +79,18 @@
         <!-- 资产基本信息卡片：单行布局——名称+代码、价格+涨跌、操作按钮；
              逐 bar 行情指标见 K 线图例，快照级指标见右栏「行情数据」 -->
         <controls:CardView Grid.Row="0">
+            <!-- 名称、价格、按钮按内容宽排版，数据时效说明占剩余宽度、不足时先被省略；
+                 窄窗（compact）下隐藏数据时效说明与按钮文字，只留图标 -->
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
 
-                <!-- 名称与代码 -->
+                <!-- 名称与代码：标题用 MaxWidth 封顶并省略，代码徽章紧随其后 -->
                 <StackPanel Grid.Column="0"
                             Orientation="Horizontal"
                             Spacing="{StaticResource SmallSpacing}"
                             VerticalAlignment="Center">
                     <TextBlock Text="{Binding AssetName}"
                                Classes="title"
+                               MaxWidth="{StaticResource AssetNameMaxWidth}"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center"/>
 
@@ -85,7 +99,6 @@
                             Padding="{StaticResource TagPadding}"
                             VerticalAlignment="Center">
                         <TextBlock Text="{Binding AssetCode}"
-                                   FontFamily="{StaticResource DataFontFamily}"
                                    FontSize="{StaticResource CaptionFontSize}"
                                    FontWeight="{DynamicResource WeightNumber}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -118,10 +131,11 @@
                                VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <!-- 数据时效说明：与标题同行，右侧让位给操作按钮 -->
+                <!-- 数据时效说明：与标题同行，右侧让位给操作按钮，宽度不足时省略 -->
                 <TextBlock Grid.Column="2"
-                           Classes="caption"
+                           Classes="caption header-disclaimer"
                            Text="行情延迟约 3 秒 · 数据仅供参考，不构成投资建议"
+                           TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"
                            Margin="{StaticResource SmallLeftMargin}"/>
 
@@ -143,7 +157,7 @@
                                              Width="{StaticResource TinyIconSize}"
                                              Height="{StaticResource TinyIconSize}"
                                              VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding FavoriteLabel}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding FavoriteLabel}" Classes="header-action-label" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                             <controls:CelebrationBurst x:Name="FavoriteBurst"/>
@@ -158,7 +172,7 @@
                                          Width="{StaticResource TinyIconSize}"
                                          Height="{StaticResource TinyIconSize}"
                                          VerticalAlignment="Center"/>
-                                <TextBlock Text="快捷交易" VerticalAlignment="Center"/>
+                                <TextBlock Text="快捷交易" Classes="header-action-label" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -171,7 +185,7 @@
                                          Width="{StaticResource TinyIconSize}"
                                          Height="{StaticResource TinyIconSize}"
                                          VerticalAlignment="Center"/>
-                                <TextBlock Text="价格预警" VerticalAlignment="Center"/>
+                                <TextBlock Text="价格预警" Classes="header-action-label" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -183,7 +197,7 @@
                                          Width="{StaticResource TinyIconSize}"
                                          Height="{StaticResource TinyIconSize}"
                                          VerticalAlignment="Center"/>
-                                <TextBlock Text="AI分析" VerticalAlignment="Center"/>
+                                <TextBlock Text="AI分析" Classes="header-action-label" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>

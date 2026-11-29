@@ -34,7 +34,7 @@
                 <TextBox Grid.Column="0"
                          Text="{Binding FilterSymbol}"
                          PlaceholderText="交易对（如 BTCUSDT）"
-                         Width="{StaticResource FilterSymbolWidth}"/>
+                         MinWidth="{StaticResource FilterSymbolWidth}"/>
                 <Button Grid.Column="1"
                         Content="筛选"
                         Command="{Binding FilterCommand}"
@@ -81,7 +81,7 @@
                 </controls:SkeletonList.ItemTemplate>
             </controls:SkeletonList>
 
-            <ScrollViewer IsVisible="{Binding !IsInitialLoading}">
+            <ScrollViewer IsVisible="{Binding IsReady}">
                 <ItemsControl ItemsSource="{Binding Records}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:TradeRecord">

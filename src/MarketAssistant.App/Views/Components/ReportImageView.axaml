@@ -56,9 +56,10 @@
                                                 </TextBlock.Text>
                                             </TextBlock>
                                         </StackPanel>
-                                        <!-- 值右对齐、封顶宽度：短值不占位，长值（如一整句数据描述）到宽度上限才换行 -->
+                                        <!-- 值右对齐、封顶宽度：短值不占位，长值（如一整句数据描述）到宽度上限才换行。
+                                             不用等宽：Value 可能是一整句描述，等宽只给数字 -->
                                         <TextBlock Grid.Row="0" Grid.Column="1"
-                                                   Classes="num"
+                                                   Classes="body-sm"
                                                    Text="{Binding Value}"
                                                    MaxWidth="260"
                                                    TextWrapping="Wrap"
@@ -100,9 +101,8 @@
                                         Padding="{StaticResource DefaultCardPadding}"
                                         IsVisible="{Binding ShowRichText}">
                                     <TextBlock Text="{Binding Content}"
-                                               TextWrapping="Wrap"
-                                               FontFamily="{StaticResource DataFontFamily}"
-                                               FontSize="{StaticResource CaptionFontSize}"/>
+                                               Classes="caption"
+                                               TextWrapping="Wrap"/>
                                 </Border>
                             </StackPanel>
                         </controls:CardView>

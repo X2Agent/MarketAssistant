@@ -12,32 +12,22 @@
              x:Name="Root">
 
     <UserControl.Resources>
-        <StreamGeometry x:Key="IconClose">M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z</StreamGeometry>
         <StreamGeometry x:Key="IconSend">M2.01 21L23 12 2.01 3 2 10l15 2-15 2z</StreamGeometry>
         <StreamGeometry x:Key="IconRobot">M12,2A2,2 0 0,1 14,4C14,4.74 13.6,5.39 13,5.73V7H18A2,2 0 0,1 20,9V18A2,2 0 0,1 18,20H6A2,2 0 0,1 4,18V9A2,2 0 0,1 6,7H11V5.73C10.4,5.39 10,4.74 10,4A2,2 0 0,1 12,2M6,9V18H18V9H6M15,14A1,1 0 0,0 14,15A1,1 0 0,0 15,16A1,1 0 0,0 16,15A1,1 0 0,0 15,14M9,14A1,1 0 0,0 8,15A1,1 0 0,0 9,16A1,1 0 0,0 10,15A1,1 0 0,0 9,14Z</StreamGeometry>
         <StreamGeometry x:Key="IconUser">M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z</StreamGeometry>
         <!-- 历史会话用时钟图标：对话气泡图标已被标题占用，重复使用会把"历史"读成"新对话" -->
         <StreamGeometry x:Key="IconHistory">M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,19.99 10.51,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3M12,8V13L16.28,15.54L17,14.33L13.5,12.25V8H12Z</StreamGeometry>
 
+        <!-- 只保留本视图专有、全局没有对应令牌的尺寸；其余间距与图标尺寸直接用 Spacing.axaml 的全局令牌 -->
         <x:Double x:Key="AvatarSize">36</x:Double>
-        <x:Double x:Key="AvatarIconSize">20</x:Double>
-        <x:Double x:Key="HeaderIconSize">20</x:Double>
         <x:Double x:Key="SendIconSize">18</x:Double>
-        <Thickness x:Key="HeaderPadding">16,0</Thickness>
-        <Thickness x:Key="HeaderIconMargin">0,0,12,0</Thickness>
-        <Thickness x:Key="CloseButtonMargin">0,0,12,0</Thickness>
         <Thickness x:Key="ChatListPadding">16</Thickness>
         <Thickness x:Key="MessageItemMargin">0,8</Thickness>
-        <Thickness x:Key="AvatarLeftMargin">0,0,12,0</Thickness>
-        <Thickness x:Key="AvatarRightMargin">12,0,0,0</Thickness>
         <Thickness x:Key="BubbleHeaderMargin">4,0,0,4</Thickness>
         <Thickness x:Key="BubbleRightHeaderMargin">0,0,4,4</Thickness>
-        <Thickness x:Key="BubbleRightTimeMargin">0,0,8,0</Thickness>
         <Thickness x:Key="ThinkingMargin">0,0,0,8</Thickness>
         <Thickness x:Key="InputAreaPadding">16,12</Thickness>
         <Thickness x:Key="InputBoxPadding">12,8</Thickness>
-        <Thickness x:Key="SendButtonMargin">12,0,0,0</Thickness>
-        <Thickness x:Key="SendIconMargin">4,0,0,0</Thickness>
     </UserControl.Resources>
 
     <UserControl.Styles>
@@ -59,11 +49,11 @@
                 Height="{StaticResource HeaderHeight}"
                 Background="Transparent">
             <Grid ColumnDefinitions="*,Auto,Auto">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="{StaticResource HeaderPadding}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="{StaticResource HorizontalMargin}">
                     <PathIcon Data="{StaticResource IconRobot}"
                               Foreground="{StaticResource AccentBrush}"
-                              Width="{StaticResource HeaderIconSize}" Height="{StaticResource HeaderIconSize}"
-                              Margin="{StaticResource HeaderIconMargin}"/>
+                              Width="{StaticResource SmallIconSize}" Height="{StaticResource SmallIconSize}"
+                              Margin="{StaticResource RightMargin}"/>
                     <TextBlock Text="智能助手"
                                FontSize="{StaticResource BodyFontSize}"
                                FontWeight="{DynamicResource WeightTitle}"
@@ -74,7 +64,7 @@
                 <Button Grid.Column="1"
                         Classes="btn-ghost btn-icon-sm"
                         Command="{Binding ToggleSessionHistoryCommand}"
-                        Margin="{StaticResource CloseButtonMargin}"
+                        Margin="{StaticResource RightMargin}"
                         ToolTip.Tip="历史会话">
                     <PathIcon Data="{StaticResource IconHistory}"
                               Width="{StaticResource TinyIconSize}" Height="{StaticResource TinyIconSize}"/>
@@ -83,9 +73,9 @@
                 <Button Grid.Column="2"
                         Classes="btn-ghost btn-icon-sm"
                         Command="{Binding #Root.CloseCommand}"
-                        Margin="{StaticResource CloseButtonMargin}"
+                        Margin="{StaticResource RightMargin}"
                         ToolTip.Tip="关闭助手">
-                    <PathIcon Data="{StaticResource IconClose}"
+                    <PathIcon Data="{StaticResource CloseIcon}"
                               Width="{StaticResource TinyIconSize}" Height="{StaticResource TinyIconSize}"/>
                 </Button>
             </Grid>
@@ -114,15 +104,14 @@
                          IsEnabled="{Binding IsProcessing, Converter={x:Static BoolConverters.Not}}"/>
 
                 <Button Grid.Column="1"
-                        Classes="btn-primary btn-icon"
+                        Classes="btn-icon-primary"
                         Command="{Binding SendMessageCommand}"
-                        Margin="{StaticResource SendButtonMargin}"
+                        Margin="{StaticResource LeftMargin}"
                         IsEnabled="{Binding IsProcessing, Converter={x:Static BoolConverters.Not}}"
                         ToolTip.Tip="发送（Enter）">
                     <PathIcon Data="{StaticResource IconSend}"
-                              Foreground="{StaticResource TextOnEmphasisBrush}"
                               Width="{StaticResource SendIconSize}" Height="{StaticResource SendIconSize}"
-                              Margin="{StaticResource SendIconMargin}"/>
+                              Margin="{StaticResource TinyLeftMargin}"/>
                 </Button>
             </Grid>
         </Border>
@@ -163,12 +152,12 @@
                                 <Border Grid.Column="0"
                                         Width="{StaticResource AvatarSize}" Height="{StaticResource AvatarSize}"
                                         CornerRadius="{StaticResource PillCornerRadius}"
-                                        Background="{StaticResource AccentSubtleBrush}"
+                                        Background="{DynamicResource AccentSubtleBrush}"
                                         VerticalAlignment="Top"
-                                        Margin="{StaticResource AvatarLeftMargin}">
+                                        Margin="{StaticResource RightMargin}">
                                     <PathIcon Data="{StaticResource IconRobot}"
                                               Foreground="{StaticResource AccentBrush}"
-                                              Width="{StaticResource AvatarIconSize}" Height="{StaticResource AvatarIconSize}"/>
+                                              Width="{StaticResource SmallIconSize}" Height="{StaticResource SmallIconSize}"/>
                                 </Border>
 
                                 <!-- 气泡内容 -->
@@ -258,7 +247,7 @@
                             <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsUser}">
                                 <StackPanel Grid.Column="0" HorizontalAlignment="Right" MaxWidth="{StaticResource MaxChatBubbleWidth}">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="{StaticResource BubbleRightHeaderMargin}">
-                                        <TextBlock Text="{Binding FormattedTime}" Classes="caption" Margin="{StaticResource BubbleRightTimeMargin}" VerticalAlignment="Bottom"/>
+                                        <TextBlock Text="{Binding FormattedTime}" Classes="caption" Margin="{StaticResource SmallRightMargin}" VerticalAlignment="Bottom"/>
                                         <TextBlock Text="{Binding Sender}" Classes="caption sender-name"/>
                                     </StackPanel>
 
@@ -278,10 +267,10 @@
                                         CornerRadius="{StaticResource PillCornerRadius}"
                                         Background="{DynamicResource SurfaceVariantBrush}"
                                         VerticalAlignment="Top"
-                                        Margin="{StaticResource AvatarRightMargin}">
+                                        Margin="{StaticResource LeftMargin}">
                                     <PathIcon Data="{StaticResource IconUser}"
                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                              Width="{StaticResource AvatarIconSize}" Height="{StaticResource AvatarIconSize}"/>
+                                              Width="{StaticResource SmallIconSize}" Height="{StaticResource SmallIconSize}"/>
                                 </Border>
                             </Grid>
                         </Panel>
@@ -298,7 +287,7 @@
                     <!-- 面板标题栏：靠表面色阶区分，不画分隔线 -->
                     <Border DockPanel.Dock="Top"
                             Background="{DynamicResource CardBackgroundBrush}"
-                            Padding="{StaticResource HeaderPadding}">
+                            Padding="{StaticResource HorizontalMargin}">
                         <Grid ColumnDefinitions="*,Auto,Auto">
                             <TextBlock Grid.Column="0" Text="历史会话"
                                        FontSize="{StaticResource BodyFontSize}"
@@ -309,7 +298,7 @@
                                     Classes="btn-ghost btn-sm"
                                     Command="{Binding RefreshSessionHistoryCommand}"
                                     Content="刷新"
-                                    Margin="{StaticResource CloseButtonMargin}"
+                                    Margin="{StaticResource RightMargin}"
                                     VerticalAlignment="Center"/>
                             <Button Grid.Column="2"
                                     Classes="btn-ghost btn-sm"
@@ -325,7 +314,7 @@
                             Command="{Binding NewSessionCommand}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Center"
-                            Margin="{StaticResource HeaderPadding}"
+                            Margin="{StaticResource HorizontalMargin}"
                             Content="新建会话"/>
 
                     <ScrollViewer DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto">

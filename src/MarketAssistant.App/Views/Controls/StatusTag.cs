@@ -20,7 +20,7 @@ namespace MarketAssistant.Views.Controls;
 /// </summary>
 public class StatusTag : TemplatedControl
 {
-    /// <summary>标签文字。</summary>
+    /// <summary>标签文字；为空时整枚标签不显示。</summary>
     public static readonly StyledProperty<string?> TextProperty =
         AvaloniaProperty.Register<StatusTag, string?>(nameof(Text));
 

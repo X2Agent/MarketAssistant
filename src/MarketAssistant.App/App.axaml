@@ -57,6 +57,15 @@
             <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}"/>
         </Style>
 
+        <!-- 浮层菜单（Flyout）：悬浮层，配 CardCornerRadius；清掉 Fluent 自带的 1px 描边（v3 不画边框）。
+             FlyoutPresenter 没有 BoxShadow 属性，投影由 Popup 自身承担 -->
+        <Style Selector="FlyoutPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+            <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}"/>
+            <Setter Property="Padding" Value="{StaticResource SmallPadding}"/>
+        </Style>
+
         <StyleInclude Source="/Resources/Styles/ButtonStyles.axaml"/>
         <StyleInclude Source="/Resources/Styles/CardStyles.axaml"/>
         <StyleInclude Source="/Resources/Styles/TextStyles.axaml"/>
