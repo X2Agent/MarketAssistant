@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:tradingPages="using:MarketAssistant.Views.Pages.Trading"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
+             x:Class="MarketAssistant.Views.Pages.Trading.TradingDeskPageView"
+             x:DataType="vm:TradingDeskPageViewModel">
+
+    <!-- 交易台：资产总览、套利雷达、策略运行、复盘共用一条页签栏。
+         下划线页签样式由全局 ButtonStyles.axaml 的 Button.underline-tab 提供；
+         手风琴卡片壳由全局 CardStyles.axaml 的 Expander.section-card 提供。
+         各页签的内容是 ContentControl：ViewModel 第一次选中才创建，之前不会实例化对应的视图；
+         创建后用 IsVisible 切换而不是销毁，输入内容、展开状态与滚动位置在页签间保留。
+         页签内不再重复 PagePadding，外边距统一由本视图提供。 -->
+
+    <Grid Margin="{StaticResource PagePadding}" RowDefinitions="Auto,*">
+
+        <!-- ===== 页签栏：A 股只有资产总览一个页签，整条隐藏 ===== -->
+        <Border Grid.Row="0"
+                IsVisible="{Binding ShowTabStrip}"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderThickness="{StaticResource NoBorderThickness}"
+                CornerRadius="{StaticResource CardCornerRadius}"
+                Margin="{StaticResource BottomMargin}">
+            <Grid ColumnDefinitions="*,Auto" Margin="{StaticResource HorizontalMargin}">
+                <ItemsControl Grid.Column="0" ItemsSource="{Binding Tabs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TradingDeskTabItem">
+                            <Button Classes="underline-tab"
+                                    Content="{Binding Title}"
+                                    Classes.selected="{Binding IsSelected}"
+                                    Command="{Binding $parent[UserControl].((vm:TradingDeskPageViewModel)DataContext).SelectTabCommand}"
+                                    CommandParameter="{Binding Tab}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- 当前交易环境：所有页签共用，始终可见。
+                     实盘动用真实资金，用红色危险标签；测试网 / Demo 用警告色提示“这里不是真实资金”。 -->
+                <controls:StatusTag Grid.Column="1"
+                                    Text="{Binding CurrentTradingModeText}"
+                                    Classes.warning="{Binding IsTestnetTradingMode}"
+                                    Classes.danger="{Binding !IsTestnetTradingMode}"
+                                    ToolTip.Tip="{Binding TradingModeDescription}"/>
+            </Grid>
+        </Border>
+
+        <!-- ===== 页签内容 ===== -->
+        <Panel Grid.Row="1">
+            <ContentControl Content="{Binding Portfolio}"
+                            IsVisible="{Binding IsPortfolioTabSelected}"/>
+
+            <ContentControl Content="{Binding Radar}"
+                            IsVisible="{Binding IsRadarTabSelected}"/>
+
+            <!-- 策略运行：整页自上而下一条线，只有这一层 ScrollViewer。
+                 顺序：状态区（标题、三条横幅、状态主卡）→ 策略区 → 明细区 → 折叠的 API 密钥设置。
+                 紧急停止横幅与状态主卡必须在最顶部、始终可达，所以策略区的失败提示只在策略区自己的位置出现，
+                 不会盖住上面的状态区。状态区与明细区是同一个 TradeMonitorViewModel 的两个视图。 -->
+            <ScrollViewer IsVisible="{Binding IsRunTabSelected}">
+                <StackPanel Spacing="{StaticResource SectionSpacing}">
+                    <ContentControl Content="{Binding TradeMonitor}">
+                        <ContentControl.ContentTemplate>
+                            <DataTemplate x:DataType="vm:TradeMonitorViewModel">
+                                <tradingPages:TradeMonitorStatusView/>
+                            </DataTemplate>
+                        </ContentControl.ContentTemplate>
+                    </ContentControl>
+
+                    <ContentControl Content="{Binding StrategyConfig}"/>
+
+                    <ContentControl Content="{Binding TradeMonitor}">
+                        <ContentControl.ContentTemplate>
+                            <DataTemplate x:DataType="vm:TradeMonitorViewModel">
+                                <tradingPages:TradeMonitorDetailView/>
+                            </DataTemplate>
+                        </ContentControl.ContentTemplate>
+                    </ContentControl>
+
+                    <Expander Classes="section-card">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Classes="card-title" Text="API 密钥设置" VerticalAlignment="Center"/>
+                                <TextBlock Text="· 每种交易模式单独保存一组密钥" VerticalAlignment="Center"
+                                           Classes="caption"/>
+                            </StackPanel>
+                        </Expander.Header>
+                        <ContentControl Content="{Binding ApiKeyConfig}"
+                                        Margin="{StaticResource ExpanderContentPadding}"/>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 复盘：分段「成交与绩效 | 信号战绩」，两个分段各自懒创建。
+                 分段条沿用全局的 period-button 分段胶囊（强调色实底表示选中），不叠第二条下划线页签；
+                 各分段视图自带滚动，所以分段条固定在内容区顶部。 -->
+            <Grid IsVisible="{Binding IsReviewTabSelected}" RowDefinitions="Auto,*">
+                <Border Grid.Row="0"
+                        IsVisible="{Binding ShowReviewSegmentStrip}"
+                        HorizontalAlignment="Left"
+                        Margin="{StaticResource BottomMargin}"
+                        Background="{DynamicResource SurfaceVariantBrush}"
+                        CornerRadius="{StaticResource SmallCornerRadius}"
+                        Padding="{StaticResource TinyPadding}">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="成交与绩效"
+                                Classes="period-button"
+                                Classes.selected="{Binding IsTradesSegmentSelected}"
+                                Command="{Binding SelectReviewSegmentCommand}"
+                                CommandParameter="{x:Static vm:ReviewSegment.Trades}"/>
+                        <Button Content="信号战绩"
+                                Classes="period-button"
+                                Classes.selected="{Binding IsSignalsSegmentSelected}"
+                                Command="{Binding SelectReviewSegmentCommand}"
+                                CommandParameter="{x:Static vm:ReviewSegment.Signals}"/>
+                    </StackPanel>
+                </Border>
+
+                <ContentControl Grid.Row="1"
+                                Content="{Binding TradeHistory}"
+                                IsVisible="{Binding IsTradesSegmentSelected}"/>
+
+                <ContentControl Grid.Row="1"
+                                Content="{Binding TrackRecord}"
+                                IsVisible="{Binding IsSignalsSegmentSelected}"/>
+            </Grid>
+        </Panel>
+    </Grid>
+</UserControl>

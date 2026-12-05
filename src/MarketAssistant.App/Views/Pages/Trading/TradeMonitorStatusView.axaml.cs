@@ -2,9 +2,9 @@ using Avalonia.Controls;
 
 namespace MarketAssistant.Views.Pages.Trading;
 
-public partial class TradeMonitorView : UserControl
+public partial class TradeMonitorStatusView : UserControl
 {
-    public TradeMonitorView()
+    public TradeMonitorStatusView()
     {
         InitializeComponent();
     }

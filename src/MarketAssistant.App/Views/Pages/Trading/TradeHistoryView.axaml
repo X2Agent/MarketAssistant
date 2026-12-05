@@ -11,92 +11,159 @@
              x:Class="MarketAssistant.Views.Pages.Trading.TradeHistoryView"
              x:DataType="vm:TradeHistoryViewModel">
 
+    <!-- 复盘页签的「成交与绩效」分段：实盘绩效（含影子对照）+ 当前环境的订单记录。
+         整段只有这一层 ScrollViewer：绩效卡与筛选条会随记录一起滚动，窗口较矮时不会把记录列表挤没。 -->
+
     <UserControl.Resources>
         <converters:PriceChangeColorConverter x:Key="PnlColorConverter"/>
         <!-- 交易对筛选框宽度：比输入框默认宽度窄，避免挤压右侧统计摘要 -->
         <x:Double x:Key="FilterSymbolWidth">220</x:Double>
+        <!-- 指标行子项外边距：右侧 24 沿用原横向排布的 SectionSpacing，底部 8 是折行后的行距 -->
+        <Thickness x:Key="MetricItemMargin">0,0,24,8</Thickness>
     </UserControl.Resources>
 
-    <Grid RowDefinitions="Auto,Auto,*">
+    <UserControl.Styles>
+        <!-- 指标行：每项右侧 24、底部 8 的外边距，折行后项与项之间仍有间距 -->
+        <Style Selector="WrapPanel.metrics > StackPanel">
+            <Setter Property="Margin" Value="{StaticResource MetricItemMargin}"/>
+        </Style>
+    </UserControl.Styles>
 
-        <!-- 页签内标题：与其余两个页签同一结构（card-title + caption）。
-             记录按当前交易环境隔离，且包含已取消 / 失败的订单，副标题据实说明范围 -->
-        <StackPanel Grid.Row="0" Spacing="{StaticResource TinySpacing}">
-            <TextBlock Classes="card-title" Text="交易历史"/>
-            <TextBlock Classes="caption" Text="当前环境最近 100 条订单记录（含已取消与失败）· 可按交易对筛选"/>
-        </StackPanel>
+    <ScrollViewer>
+        <StackPanel Spacing="{StaticResource DefaultSpacing}">
 
-        <!-- 筛选工具栏：与其余页签同用 CardView（圆角 12），不再单独用 8 圆角的裸 Border -->
-        <controls:CardView Grid.Row="1" Margin="{StaticResource DefaultVerticalMargin}">
-            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
-                  ColumnSpacing="{StaticResource SmallSpacing}"
-                  VerticalAlignment="Center">
-                <TextBox Grid.Column="0"
-                         Text="{Binding FilterSymbol}"
-                         PlaceholderText="交易对（如 BTCUSDT）"
-                         MinWidth="{StaticResource FilterSymbolWidth}"/>
-                <Button Grid.Column="1"
-                        Content="筛选"
-                        Command="{Binding FilterCommand}"
-                        Classes="btn-primary"/>
-                <Button Grid.Column="2"
-                        Content="清除"
-                        Command="{Binding ClearFilterCommand}"
-                        Classes="btn-secondary"/>
+            <!-- 分段内标题：card-title + caption。
+                 记录按当前交易环境隔离，且包含已取消 / 失败的订单，副标题据实说明范围 -->
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="成交与绩效"/>
+                <TextBlock Classes="caption" Text="策略的实盘绩效，以及当前环境最近 100 条订单记录（含已取消与失败）· 可按交易对筛选"/>
+            </StackPanel>
 
-                <!-- 今日摘要：数值用 num-sm，标签用 caption，与监控页指标一致 -->
-                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="{StaticResource SectionSpacing}"
-                            VerticalAlignment="Center" HorizontalAlignment="Right">
-                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                        <TextBlock Classes="caption" Text="今日成交" VerticalAlignment="Center"/>
-                        <TextBlock Classes="num" Text="{Binding TodayStats.TradeCount}" VerticalAlignment="Center"/>
-                        <TextBlock Classes="caption" Text="笔" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                        <TextBlock Classes="caption" Text="今日盈亏" VerticalAlignment="Center"/>
-                        <TextBlock Classes="num"
-                                   VerticalAlignment="Center"
-                                   Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
-                                   Text="{Binding TodayStats.TotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
-                    </StackPanel>
+            <!-- ===== 实盘绩效：迁自原监控页的「策略绩效」，口径与文案不变 ===== -->
+            <!-- 首屏骨架：与下方绩效卡同一结构（标题 + 三项指标 + 影子对照行） -->
+            <controls:SkeletonCard IsVisible="{Binding IsInitialLoading}">
+                <StackPanel Spacing="{StaticResource SmallSpacing}">
+                    <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="72"/>
+                    <controls:SkeletonLines Row="BodySm" LineCount="2"/>
                 </StackPanel>
-            </Grid>
-        </controls:CardView>
+            </controls:SkeletonCard>
 
-        <!-- 记录列表 -->
-        <Panel Grid.Row="2">
-            <!-- 首屏骨架：5 条记录卡。头部 14 / 明细 12，两段字号不同。 -->
-            <controls:SkeletonList Count="5"
-                                   Spacing="{StaticResource TinySpacing}"
-                                   IsVisible="{Binding IsInitialLoading}">
-                <controls:SkeletonList.ItemTemplate>
-                    <DataTemplate>
-                        <controls:SkeletonCard Variant="Row">
+            <controls:CardView Header="实盘绩效" IsVisible="{Binding !IsInitialLoading}">
+                <StackPanel Spacing="{StaticResource SmallSpacing}">
+                    <!-- 实盘：三项核心指标沿用状态主卡的“小标签 + 大数字”写法；统计口径放在下方说明行 -->
+                    <StackPanel Spacing="{StaticResource SmallSpacing}" IsVisible="{Binding HasPerformance}">
+                        <!-- 窄窗放不下时整项折行（子项外边距见 WrapPanel.metrics 样式） -->
+                        <WrapPanel Classes="metrics">
                             <StackPanel Spacing="{StaticResource TinySpacing}">
-                                <controls:SkeletonLines Row="BodySm" LineWidths="96"/>
-                                <controls:SkeletonLines Row="Caption" LineWidths="320"/>
+                                <TextBlock Text="胜率" Classes="caption"/>
+                                <TextBlock Classes="num-lg"
+                                           Text="{Binding PerformanceWinRatePercent, StringFormat={}{0:F1}%}"/>
                             </StackPanel>
-                        </controls:SkeletonCard>
-                    </DataTemplate>
-                </controls:SkeletonList.ItemTemplate>
-            </controls:SkeletonList>
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="总盈亏 (USDT)" Classes="caption"/>
+                                <TextBlock Classes="num-lg"
+                                           Foreground="{Binding PerformanceTotalPnl, Converter={StaticResource PnlColorConverter}}"
+                                           Text="{Binding PerformanceTotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
+                            </StackPanel>
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="最大回撤 (USDT)" Classes="caption"/>
+                                <TextBlock Classes="num-lg"
+                                           Text="{Binding PerformanceMaxDrawdown, StringFormat={}{0:F2}}"/>
+                            </StackPanel>
+                        </WrapPanel>
+                        <TextBlock Classes="caption" TextWrapping="Wrap">
+                            <TextBlock.Text>
+                                <MultiBinding StringFormat="{}{0} 个策略 · 平仓 {1} 笔 · 最大回撤取单个策略的最大值">
+                                    <Binding Path="PerformanceStrategyCount"/>
+                                    <Binding Path="PerformanceClosedTrades"/>
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+                    </StackPanel>
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding !HasPerformance}"
+                               Text="{Binding PerformanceHintText}"/>
+                    <Border Background="{DynamicResource SurfaceVariantBrush}"
+                            CornerRadius="{StaticResource TinyCornerRadius}"
+                            Padding="{StaticResource SmallCardPadding}">
+                        <TextBlock Text="{Binding ShadowPerformanceText}"
+                                   Classes="caption"
+                                   TextWrapping="Wrap"/>
+                    </Border>
+                </StackPanel>
+            </controls:CardView>
 
-            <ScrollViewer IsVisible="{Binding IsReady}">
-                <ItemsControl ItemsSource="{Binding Records}">
+            <!-- 筛选工具栏：与其余分段同用 CardView（圆角 12），不再单独用 8 圆角的裸 Border -->
+            <controls:CardView>
+                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
+                      ColumnSpacing="{StaticResource SmallSpacing}"
+                      VerticalAlignment="Center">
+                    <TextBox Grid.Column="0"
+                             Text="{Binding FilterSymbol}"
+                             PlaceholderText="交易对（如 BTCUSDT）"
+                             MinWidth="{StaticResource FilterSymbolWidth}"/>
+                    <Button Grid.Column="1"
+                            Content="筛选"
+                            Command="{Binding FilterCommand}"
+                            Classes="btn-primary"/>
+                    <Button Grid.Column="2"
+                            Content="清除"
+                            Command="{Binding ClearFilterCommand}"
+                            Classes="btn-secondary"/>
+
+                    <!-- 今日摘要：数值用 num-sm，标签用 caption，与状态主卡指标一致 -->
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="{StaticResource SectionSpacing}"
+                                VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Classes="caption" Text="今日成交" VerticalAlignment="Center"/>
+                            <TextBlock Classes="num" Text="{Binding TodayStats.TradeCount}" VerticalAlignment="Center"/>
+                            <TextBlock Classes="caption" Text="笔" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Classes="caption" Text="今日盈亏" VerticalAlignment="Center"/>
+                            <TextBlock Classes="num"
+                                       VerticalAlignment="Center"
+                                       Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
+                                       Text="{Binding TodayStats.TotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </controls:CardView>
+
+            <!-- 记录列表 -->
+            <Panel>
+                <!-- 首屏骨架：5 条记录卡。头部 14 / 明细 12，两段字号不同。 -->
+                <controls:SkeletonList Count="5"
+                                       Spacing="{StaticResource TinySpacing}"
+                                       IsVisible="{Binding IsInitialLoading}">
+                    <controls:SkeletonList.ItemTemplate>
+                        <DataTemplate>
+                            <controls:SkeletonCard Variant="Row">
+                                <StackPanel Spacing="{StaticResource TinySpacing}">
+                                    <controls:SkeletonLines Row="BodySm" LineWidths="96"/>
+                                    <controls:SkeletonLines Row="Caption" LineWidths="320"/>
+                                </StackPanel>
+                            </controls:SkeletonCard>
+                        </DataTemplate>
+                    </controls:SkeletonList.ItemTemplate>
+                </controls:SkeletonList>
+
+                <ItemsControl ItemsSource="{Binding Records}" IsVisible="{Binding IsReady}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:TradeRecord">
                             <trading:TradeRecordRowView/>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </ScrollViewer>
 
-            <!-- 空态 / 失败态（含重试入口） -->
-            <controls:StateOverlayView State="{Binding OverlayState}"
-                                       Message="{Binding OverlayMessage}"
-                                       RetryCommand="{Binding RetryCommand}"
-                                       RetryText="重新加载"
-                                       ShowLoading="False"/>
-        </Panel>
-    </Grid>
+                <!-- 空态 / 失败态（含重试入口） -->
+                <controls:StateOverlayView State="{Binding OverlayState}"
+                                           Message="{Binding OverlayMessage}"
+                                           RetryCommand="{Binding RetryCommand}"
+                                           RetryText="重新加载"
+                                           ShowLoading="False"/>
+            </Panel>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

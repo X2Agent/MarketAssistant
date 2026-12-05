@@ -13,7 +13,7 @@
         <converters:EnumDescriptionConverter x:Key="EnumDescriptionConverter"/>
     </UserControl.Resources>
 
-    <!-- 本视图只嵌在交易页的「API 密钥设置」手风琴里：手风琴标题已经说明了这一块是什么，
+    <!-- 本视图只嵌在交易台策略运行页签的「API 密钥设置」手风琴里：手风琴标题已经说明了这一块是什么，
          所以这里不再重复页面标题，直接给三组内容；外层页面本身可滚动，也不再套一层 ScrollViewer -->
     <StackPanel Spacing="{StaticResource DefaultSpacing}">
 

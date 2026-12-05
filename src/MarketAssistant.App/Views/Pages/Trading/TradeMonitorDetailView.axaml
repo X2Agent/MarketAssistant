@@ -1,0 +1,287 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:trading="using:MarketAssistant.Views.Components.Trading"
+             xmlns:models="using:MarketAssistant.Trading.Models"
+             xmlns:abstractions="using:MarketAssistant.Trading.Abstractions"
+             xmlns:tradingvm="using:MarketAssistant.Services.Trading"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="600"
+             x:Class="MarketAssistant.Views.Pages.Trading.TradeMonitorDetailView"
+             x:DataType="vm:TradeMonitorViewModel">
+
+    <!-- 策略运行页的明细区：风控指标、合约强平风险、当前持仓 | 未完成订单。
+         由交易台的策略运行页签放在策略区之后；本视图不自带 ScrollViewer，整页只有交易台那一层滚动。
+         原监控页里的「策略绩效」已迁到复盘的「成交与绩效」，「活跃策略」由上方策略区的列表取代。 -->
+
+    <UserControl.Resources>
+        <!-- 风控进度行的标签列宽：固定而非 Auto，保证四条进度条左端对齐 -->
+        <x:Double x:Key="RiskMetricLabelWidth">72</x:Double>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <!-- 风控指标达到限额 80% 起变色（阈值由 ViewModel 的 IsDailyLossHigh / IsPositionHigh 给出）：
+             进度条用警告色，数值字用配对的面板字色（直接用警告色压白底只有 2.8:1） -->
+        <Style Selector="ProgressBar.near-limit">
+            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.near-limit">
+            <Setter Property="Foreground" Value="{DynamicResource WarningPanelTextBrush}"/>
+        </Style>
+        <!-- 强平价次于“距强平百分比”：写在 DataTemplate 里，元素上的 {DynamicResource} 会被 num-sm 类样式盖掉，
+             所以用具名类表达次要色 -->
+        <Style Selector="TextBlock.liquidation-price">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid>
+        <!-- ===== 首屏骨架：按真实结构克隆（标题 + 7:5 双栏） ===== -->
+        <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                    IsVisible="{Binding IsInitialLoading}">
+
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="持仓与风控"/>
+                <TextBlock Classes="caption" Text="持仓、挂单与风控指标的实时状态"/>
+            </StackPanel>
+
+            <controls:PageGrid ColumnSpacing="{StaticResource GridGutter}"
+                               RowDefinitions="Auto">
+                <!-- 左栏 7 列：风控指标、持仓 -->
+                <StackPanel Grid.Column="0" Grid.ColumnSpan="7"
+                            Spacing="{StaticResource DefaultSpacing}">
+                    <controls:SkeletonCard>
+                        <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                            <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="72"/>
+                            <controls:SkeletonLines Row="BodySm" LineCount="4"/>
+                        </StackPanel>
+                    </controls:SkeletonCard>
+                    <controls:SkeletonCard>
+                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                            <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="88"/>
+                            <controls:SkeletonLines Row="BodySm" LineCount="2" LineWidths="200,168"/>
+                        </StackPanel>
+                    </controls:SkeletonCard>
+                </StackPanel>
+
+                <!-- 右栏 5 列：未完成订单 -->
+                <StackPanel Grid.Column="7" Grid.ColumnSpan="5"
+                            Spacing="{StaticResource DefaultSpacing}">
+                    <controls:SkeletonCard>
+                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                            <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="88"/>
+                            <controls:SkeletonLines Row="BodySm" LineCount="3" LineWidths="160,132,148"/>
+                        </StackPanel>
+                    </controls:SkeletonCard>
+                </StackPanel>
+            </controls:PageGrid>
+        </StackPanel>
+
+        <!-- ===== 主内容层 ===== -->
+        <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                    IsVisible="{Binding !IsInitialLoading}">
+
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="持仓与风控"/>
+                <TextBlock Classes="caption" Text="持仓、挂单与风控指标的实时状态"/>
+            </StackPanel>
+
+            <!-- ===== 7:5 双栏主体 ===== -->
+            <controls:PageGrid ColumnSpacing="{StaticResource GridGutter}"
+                               RowDefinitions="Auto">
+
+                <!-- 左栏 7 列：风控指标 / 强平风险 / 持仓 -->
+                <StackPanel Grid.Column="0" Grid.ColumnSpan="7"
+                            Spacing="{StaticResource DefaultSpacing}">
+
+                    <controls:CardView>
+                        <controls:CardView.Header>
+                            <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                                <TextBlock Grid.Column="0" Text="风控指标" Classes="card-title"
+                                           VerticalAlignment="Center"/>
+                                <!-- 风险与紧急停止告警都汇总在告警页，只是导航，不改任何风控逻辑 -->
+                                <Button Grid.Column="1"
+                                        Classes="btn-secondary btn-sm"
+                                        Content="查看告警"
+                                        Command="{Binding ShowAlertsCommand}"
+                                        VerticalAlignment="Center"/>
+                            </Grid>
+                        </controls:CardView.Header>
+                        <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                                <TextBlock Grid.Column="0" Text="今日亏损"
+                                           Classes="caption" VerticalAlignment="Center"
+                                           Width="{StaticResource RiskMetricLabelWidth}"/>
+                                <ProgressBar Grid.Column="1"
+                                             Minimum="0"
+                                             Maximum="{Binding RiskConfig.MaxDailyLossPercent}"
+                                             Value="{Binding DailyLossPercent}"
+                                             Classes.near-limit="{Binding IsDailyLossHigh}"
+                                             Height="{StaticResource ProgressBarHeight}"
+                                             VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Classes="num-sm" VerticalAlignment="Center"
+                                           Classes.near-limit="{Binding IsDailyLossHigh}">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0:F1}% / {1:F0}%">
+                                            <Binding Path="DailyLossPercent"/>
+                                            <Binding Path="RiskConfig.MaxDailyLossPercent"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                                <TextBlock Grid.Column="0" Text="总仓位"
+                                           Classes="caption" VerticalAlignment="Center"
+                                           Width="{StaticResource RiskMetricLabelWidth}"/>
+                                <ProgressBar Grid.Column="1"
+                                             Minimum="0"
+                                             Maximum="{Binding RiskConfig.MaxTotalPositionPercent}"
+                                             Value="{Binding TotalPositionPercent}"
+                                             Classes.near-limit="{Binding IsPositionHigh}"
+                                             Height="{StaticResource ProgressBarHeight}"
+                                             VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Classes="num-sm" VerticalAlignment="Center"
+                                           Classes.near-limit="{Binding IsPositionHigh}">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0:F1}% / {1:F0}%">
+                                            <Binding Path="TotalPositionPercent"/>
+                                            <Binding Path="RiskConfig.MaxTotalPositionPercent"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </Grid>
+
+                            <!-- 剩余次数与名义敞口没有"进度"语义，与上面两条保持同一标签列宽 -->
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                                <TextBlock Grid.Column="0" Text="剩余交易"
+                                           Classes="caption" VerticalAlignment="Center"
+                                           Width="{StaticResource RiskMetricLabelWidth}"/>
+                                <TextBlock Grid.Column="1" Classes="num-sm" VerticalAlignment="Center">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0} / {1} 次">
+                                            <Binding Path="RemainingDailyTrades"/>
+                                            <Binding Path="RiskConfig.MaxDailyTrades"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                                <TextBlock Grid.Column="0" Text="名义敞口"
+                                           Classes="caption" VerticalAlignment="Center"
+                                           Width="{StaticResource RiskMetricLabelWidth}"/>
+                                <TextBlock Grid.Column="1" Classes="num-sm" VerticalAlignment="Center"
+                                           Text="{Binding FuturesNotionalText}"/>
+                            </Grid>
+                        </StackPanel>
+                    </controls:CardView>
+
+                    <!-- 合约强平风险（仅合约模式且有数据时展示） -->
+                    <controls:CardView Header="合约强平风险"
+                                       IsVisible="{Binding HasLiquidationRisks}">
+                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Text="标记价距强平价的百分比距离，距离越小风险越高；紧急级会同时阻止该标的自动加仓。"
+                                       Classes="caption"
+                                       TextWrapping="Wrap"/>
+                            <!-- 共享列宽：各行强平价与距离按右边缘对齐，不随数字位数左右漂移 -->
+                            <ItemsControl ItemsSource="{Binding LiquidationRisks}"
+                                          Grid.IsSharedSizeScope="True">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="tradingvm:LiquidationRiskInfo">
+                                        <Grid ColumnSpacing="{StaticResource DefaultSpacing}"
+                                              Margin="{StaticResource TinyBottomMargin}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto" SharedSizeGroup="LiquidationPrice"/>
+                                                <ColumnDefinition Width="Auto" SharedSizeGroup="LiquidationDistance"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal"
+                                                        Spacing="{StaticResource SmallSpacing}">
+                                                <TextBlock Classes="body-sm" VerticalAlignment="Center">
+                                                    <Run Text="{Binding Symbol}"/>
+                                                    <Run Text=" "/>
+                                                    <Run Text="{Binding DirectionText}"/>
+                                                </TextBlock>
+                                                <!-- 级别标签：接近 = 警告，紧急 = 危险（紧急级会阻止该标的自动加仓）；安全级不显示 -->
+                                                <controls:StatusTag Text="{Binding LevelText}"
+                                                                    Classes="warning"
+                                                                    Classes.danger="{Binding IsCritical}"
+                                                                    IsVisible="{Binding LevelText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1"
+                                                       Classes="num-sm liquidation-price"
+                                                       VerticalAlignment="Center"
+                                                       HorizontalAlignment="Right"
+                                                       Text="{Binding LiquidationPrice, StringFormat='强平 {0:N4}'}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Classes="num-sm"
+                                                       VerticalAlignment="Center"
+                                                       HorizontalAlignment="Right"
+                                                       Text="{Binding DistancePercent, StringFormat='{}{0:F1}%'}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </controls:CardView>
+
+                    <controls:CardView>
+                        <controls:CardView.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="当前持仓" Classes="card-title"/>
+                                <TextBlock Classes="caption" VerticalAlignment="Center"
+                                           Text="{Binding Positions.Count, StringFormat={}{0} 个}"/>
+                            </StackPanel>
+                        </controls:CardView.Header>
+                        <Panel>
+                            <TextBlock Text="暂无持仓"
+                                       IsVisible="{Binding !Positions.Count}"
+                                       Classes="caption"
+                                       HorizontalAlignment="Center"
+                                       Margin="{StaticResource DefaultMargin}"/>
+                            <ItemsControl ItemsSource="{Binding Positions}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:PositionInfo">
+                                        <trading:PositionRowView/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Panel>
+                    </controls:CardView>
+                </StackPanel>
+
+                <!-- 右栏 5 列：未完成订单 -->
+                <StackPanel Grid.Column="7" Grid.ColumnSpan="5"
+                            Spacing="{StaticResource DefaultSpacing}">
+
+                    <controls:CardView>
+                        <controls:CardView.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="未完成订单" Classes="card-title"/>
+                                <TextBlock Classes="caption" VerticalAlignment="Center"
+                                           Text="{Binding OpenOrders.Count, StringFormat={}{0} 个}"/>
+                            </StackPanel>
+                        </controls:CardView.Header>
+                        <Panel>
+                            <TextBlock Text="暂无未完成订单"
+                                       IsVisible="{Binding !OpenOrders.Count}"
+                                       Classes="caption"
+                                       HorizontalAlignment="Center"
+                                       Margin="{StaticResource DefaultMargin}"/>
+                            <ItemsControl ItemsSource="{Binding OpenOrders}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="abstractions:ExchangeOrderResult">
+                                        <trading:OrderRowView/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Panel>
+                    </controls:CardView>
+                </StackPanel>
+            </controls:PageGrid>
+        </StackPanel>
+    </Grid>
+</UserControl>

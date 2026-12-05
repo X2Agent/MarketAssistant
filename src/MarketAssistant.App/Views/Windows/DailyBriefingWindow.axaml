@@ -100,7 +100,7 @@
                      使用项目既有的 RichTextBlock（Markdown.Avalonia）渲染，
                      裸 TextBlock 只会显示 ** 与列表符等未渲染标记。
                      重新生成期间保留旧正文并调淡（不叠骨架）；重新生成失败时旧正文照常可读，
-                     失败信息走顶部提示条，与交易监控页的刷新失败条同一做法。 -->
+                     失败信息走顶部提示条，与策略运行页状态区的刷新失败条同一做法。 -->
                 <DockPanel IsVisible="{Binding HasBriefing}">
                     <controls:StatusBanner DockPanel.Dock="Top"
                                            Severity="Danger"

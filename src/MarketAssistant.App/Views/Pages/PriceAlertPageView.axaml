@@ -121,7 +121,7 @@
                                                            FontSize="{StaticResource BodySmFontSize}"
                                                            FontWeight="{DynamicResource WeightTitle}"
                                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="{Binding Code}"
+                                                <TextBlock Text="{Binding DisplayCode}"
                                                            FontSize="{StaticResource CaptionFontSize}"
                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                                             </StackPanel>
@@ -367,7 +367,7 @@
                                                 <StackPanel Orientation="Horizontal"
                                                             Spacing="{StaticResource TinySpacing}"
                                                             Margin="{StaticResource TinyTopMargin}">
-                                                    <TextBlock Text="{Binding AssetCode}" Classes="caption" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding DisplayAssetCode}" Classes="caption" VerticalAlignment="Center"/>
                                                     <controls:StatusTag Text="{Binding MarketType, Converter={StaticResource EnumDescriptionConverter}}"/>
                                                     <controls:StatusTag Text="一次性" Classes="warning" IsVisible="{Binding IsOneTime}"/>
                                                     <controls:StatusTag Text="持续" IsVisible="{Binding !IsOneTime}"/>

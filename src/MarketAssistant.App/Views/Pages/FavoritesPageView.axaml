@@ -90,7 +90,7 @@
                         <controls:AssetCardView Variant="Card"
                                                 Margin="{StaticResource SmallMargin}"
                                                 Title="{Binding Name}"
-                                                Code="{Binding Code}"
+                                                Code="{Binding DisplayCode}"
                                                 Subtitle="{Binding SectorName}"
                                                 Price="{Binding CurrentPrice}"
                                                 ChangeText="{Binding ChangePercentage}"
@@ -123,7 +123,7 @@
                       CanUserResizeColumns="True"
                       DoubleTapped="OnGridRowDoubleTapped">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="代码" Binding="{Binding Code}"
+                    <DataGridTextColumn Header="代码" Binding="{Binding DisplayCode}"
                                         Width="Auto"/>
                     <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="*"/>
                     <DataGridTextColumn Header="现价" Binding="{Binding CurrentPrice}"

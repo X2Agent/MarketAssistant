@@ -151,14 +151,23 @@
                                     </WrapPanel>
                                 </StackPanel>
 
-                                <!-- 一键转 AI 归因：仅带标的历史告警可用（系统级告警无分析对象） -->
-                                <Button Grid.Column="2"
-                                        Content="AI 归因"
-                                        Classes="btn-secondary btn-sm"
-                                        VerticalAlignment="Top"
-                                        IsVisible="{Binding HasSymbol}"
-                                        Command="{Binding $parent[ItemsControl].((vm:AlertHistoryViewModel)DataContext).AskAiAttributionCommand}"
-                                        CommandParameter="{Binding}"/>
+                                <StackPanel Grid.Column="2"
+                                            Orientation="Horizontal"
+                                            Spacing="{StaticResource SmallSpacing}"
+                                            VerticalAlignment="Top">
+                                    <!-- 套利雷达机会告警：跳到交易台的套利雷达页签核对（只是导航，不下单） -->
+                                    <Button Content="查看雷达"
+                                            Classes="btn-secondary btn-sm"
+                                            IsVisible="{Binding IsOpportunity}"
+                                            Command="{Binding $parent[ItemsControl].((vm:AlertHistoryViewModel)DataContext).ShowRadarCommand}"
+                                            CommandParameter="{Binding}"/>
+                                    <!-- 一键转 AI 归因：仅带标的历史告警可用（系统级告警无分析对象） -->
+                                    <Button Content="AI 归因"
+                                            Classes="btn-secondary btn-sm"
+                                            IsVisible="{Binding HasSymbol}"
+                                            Command="{Binding $parent[ItemsControl].((vm:AlertHistoryViewModel)DataContext).AskAiAttributionCommand}"
+                                            CommandParameter="{Binding}"/>
+                                </StackPanel>
                             </Grid>
                         </Border>
                     </DataTemplate>

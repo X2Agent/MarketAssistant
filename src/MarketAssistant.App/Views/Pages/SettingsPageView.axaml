@@ -478,7 +478,7 @@
                             <TextBlock Text="交易环境与 API 密钥"
                                        FontSize="{StaticResource BodySmFontSize}"
                                        FontWeight="{DynamicResource WeightTitle}"/>
-                            <TextBlock Text="交易模式切换与 Binance API 密钥配置已移至交易页面的「API 密钥」标签页，密钥使用 AES-GCM 加密独立存储。"
+                            <TextBlock Text="交易模式切换与 Binance API 密钥配置已移至交易台「策略运行」页签下方的「API 密钥设置」，密钥使用 AES-GCM 加密独立存储。"
                                        FontSize="{StaticResource CaptionFontSize}"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap"/>

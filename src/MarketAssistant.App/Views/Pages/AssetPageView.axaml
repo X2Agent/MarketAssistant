@@ -98,7 +98,7 @@
                             CornerRadius="{StaticResource TinyCornerRadius}"
                             Padding="{StaticResource TagPadding}"
                             VerticalAlignment="Center">
-                        <TextBlock Text="{Binding AssetCode}"
+                        <TextBlock Text="{Binding DisplayCode}"
                                    FontSize="{StaticResource CaptionFontSize}"
                                    FontWeight="{DynamicResource WeightNumber}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -134,7 +134,7 @@
                 <!-- 数据时效说明：与标题同行，右侧让位给操作按钮，宽度不足时省略 -->
                 <TextBlock Grid.Column="2"
                            Classes="caption header-disclaimer"
-                           Text="行情延迟约 3 秒 · 数据仅供参考，不构成投资建议"
+                           Text="{Binding DisclaimerText}"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"
                            Margin="{StaticResource SmallLeftMargin}"/>
@@ -610,7 +610,7 @@
                             IsVisible="{Binding !SupportsOrderBook}">
                         <StackPanel Spacing="{StaticResource TinySpacing}">
                             <TextBlock Classes="sectionHeader" Text="盘口"/>
-                            <TextBlock Text="当前市场暂无盘口数据源，已展示行情数据。"
+                            <TextBlock Text="{Binding OrderBookUnavailableText}"
                                        FontSize="{StaticResource CaptionFontSize}"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap"/>

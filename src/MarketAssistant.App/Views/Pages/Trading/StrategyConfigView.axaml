@@ -92,10 +92,11 @@
         </Style>
     </UserControl.Styles>
 
-    <!-- 不套 ScrollViewer：父级 TradingPageView 的页签内容区已经可滚动，嵌套会让内层在无限高度下失效 -->
+    <!-- 不套 ScrollViewer：父级 TradingDeskPageView 的策略运行页签已经可滚动，嵌套会让内层在无限高度下失效。
+         本视图是策略运行页的策略区：失败浮层（StateOverlayView）在下方自己的位置出现，不会盖住上方的状态区 -->
     <StackPanel>
 
-            <!-- 页签内标题：父级「交易终端」已是页面级标题，这里用小一级的卡片标题 -->
+            <!-- 区块标题：父级交易台的页签栏已是页面级标题，策略运行页里各区块用小一级的卡片标题 -->
             <StackPanel Spacing="{StaticResource TinySpacing}" Margin="{StaticResource BottomMargin}">
                 <TextBlock Classes="card-title" Text="策略配置"/>
                 <TextBlock Classes="caption" Text="选择策略类型与风险档案，设定交易对与开仓预算"/>

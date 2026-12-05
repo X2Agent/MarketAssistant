@@ -24,7 +24,7 @@
                       IsVisible="{Binding IsReady}">
         <StackPanel Spacing="{StaticResource DefaultSpacing}">
 
-            <!-- 页签内标题：父级「交易终端」已是页面级标题，这里用小一级的卡片标题 -->
+            <!-- 页签内标题：父级「交易台」已是页面级标题，这里用小一级的卡片标题 -->
             <StackPanel Spacing="{StaticResource TinySpacing}">
                 <TextBlock Classes="card-title" Text="资产明细"/>
                 <TextBlock Classes="caption" Text="当前交易环境的账户余额与持仓估值"/>

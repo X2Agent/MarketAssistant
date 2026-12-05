@@ -1,0 +1,196 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:converts="using:MarketAssistant.Converters"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="400"
+             x:Class="MarketAssistant.Views.Pages.Trading.TradeMonitorStatusView"
+             x:DataType="vm:TradeMonitorViewModel">
+
+    <!-- 策略运行页的状态区（运行状态）：标题、三条横幅（加载失败 / 紧急停止 / 数据陈旧）与状态主卡。
+         位置在页签内容最顶部，由交易台的策略运行页签放在策略区之上；本视图不自带 ScrollViewer，
+         整页只有交易台那一层滚动。状态主卡里的命令、确认框与危险文案全部沿用原监控页，只改了所在位置。 -->
+
+    <UserControl.Resources>
+        <converts:PriceChangeColorConverter x:Key="PnlColorConverter"/>
+        <!-- 指标行子项外边距：右侧 24 沿用原横向排布的 SectionSpacing，底部 8 是折行后的行距 -->
+        <Thickness x:Key="MetricItemMargin">0,0,24,8</Thickness>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <!-- 指标行：每项右侧 24、底部 8 的外边距，折行后项与项之间仍有间距 -->
+        <Style Selector="WrapPanel.metrics > StackPanel">
+            <Setter Property="Margin" Value="{StaticResource MetricItemMargin}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid>
+        <!-- ===== 首屏骨架：按真实结构克隆（标题 + 状态主卡） ===== -->
+        <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                    IsVisible="{Binding IsInitialLoading}">
+
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="运行状态"/>
+                <TextBlock Classes="caption" Text="启停自动交易，查看账户与今日盈亏；异常时可紧急停止或全部平仓"/>
+            </StackPanel>
+
+            <!-- 状态主卡：左侧状态，右侧启停与紧急动作 -->
+            <controls:SkeletonCard>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                    <controls:SkeletonLines Grid.Column="0" Row="BodySm" LineCount="1" LineWidths="140"
+                                            VerticalAlignment="Center"/>
+                    <controls:SkeletonLines Grid.Column="2" Row="Title" LineCount="1" LineWidths="240"
+                                            VerticalAlignment="Center"/>
+                </Grid>
+            </controls:SkeletonCard>
+        </StackPanel>
+
+        <!-- ===== 主内容层 ===== -->
+        <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                    IsVisible="{Binding !IsInitialLoading}">
+
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="运行状态"/>
+                <TextBlock Classes="caption" Text="启停自动交易，查看账户与今日盈亏；异常时可紧急停止或全部平仓"/>
+            </StackPanel>
+
+            <!-- ===== 加载失败条：就地提示并给重试入口。
+                 本页是风控仪表盘，失败时不能用居中浮层盖住内容：
+                 紧急停止 / 全部平仓必须始终可达；空态由各分区自行提示 ===== -->
+            <controls:StatusBanner Severity="Danger"
+                                   Message="{Binding ErrorMessage}"
+                                   IsVisible="{Binding HasError}">
+                <Button Content="重新加载"
+                        Classes="btn-secondary btn-sm"
+                        Command="{Binding RetryCommand}"/>
+            </controls:StatusBanner>
+
+            <!-- ===== 紧急停止横幅 ===== -->
+            <!-- 语义面板令牌对（浅底 + 深字）与 StatusBanner 的 Danger 同源，对比度经 contrast-audit 校验；
+                 这里内容是「标题 + 原因 + 说明 + 操作」，StatusBanner 的单行消息装不下，所以保留自有结构 -->
+            <Border Background="{DynamicResource DangerPanelBackgroundBrush}"
+                    BorderThickness="{StaticResource NoBorderThickness}"
+                    CornerRadius="{StaticResource CardCornerRadius}"
+                    Padding="{StaticResource DefaultCardPadding}"
+                    IsVisible="{Binding IsTradingHalted}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="交易已紧急停止"
+                                   FontSize="{StaticResource BodySmFontSize}"
+                                   FontWeight="{DynamicResource WeightTitle}"
+                                   Foreground="{DynamicResource DangerPanelTextBrush}"/>
+                        <TextBlock Text="{Binding HaltReasonText}"
+                                   Classes="caption"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock Text="全部策略已暂停、新订单会被拒绝；策略需逐个重新启用后才会恢复自动交易。"
+                                   Classes="caption"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Content="解除紧急停止"
+                            Classes="btn-secondary"
+                            Command="{Binding ResumeTradingCommand}"
+                            VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- ===== 数据陈旧提示：币安账户 / 持仓 / 挂单本轮刷新失败 =====
+                 失败时页面保留上一轮数据，而总资产、风控指标、持仓、挂单全都依赖它，
+                 所以放在页顶而不是藏在某一张卡里；交易环境由页签栏的标签表达 -->
+            <controls:StatusBanner Severity="Warning"
+                                   Message="币安数据本轮刷新失败（API 未配置或网络异常）：总资产、风控指标、持仓与挂单均为上一次成功刷新的结果"
+                                   IsVisible="{Binding IsBinanceDataStale}">
+                <Button Content="重新加载"
+                        Classes="btn-secondary btn-sm"
+                        Command="{Binding RefreshCommand}"/>
+            </controls:StatusBanner>
+
+            <!-- ===== 状态主卡：监控状态 / 今日盈亏 / 启停 / 紧急动作 ===== -->
+            <controls:CardView>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SectionSpacing}">
+
+                    <!-- 左：运行状态 + 四项指标 -->
+                    <StackPanel Grid.Column="0" Spacing="{StaticResource SmallSpacing}"
+                                VerticalAlignment="Center">
+                        <!-- 运行状态：运行中 = success，未启动 = 中性 -->
+                        <controls:StatusTag Text="{Binding MonitorStatusText}"
+                                            Classes.success="{Binding IsMonitorRunning}"/>
+
+                        <!-- 四项核心指标：横向排布，与状态同一视觉层，不再单独占一行卡片；
+                             窄窗放不下时整项折行（子项外边距见 WrapPanel.metrics 样式） -->
+                        <WrapPanel Classes="metrics">
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="总资产 (USDT)" Classes="caption"/>
+                                <TextBlock Classes="num-lg"
+                                           Text="{Binding TotalValueUSDT, StringFormat={}{0:F2}}"/>
+                            </StackPanel>
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="今日盈亏" Classes="caption"/>
+                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
+                                    <TextBlock Classes="num-lg"
+                                               Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
+                                               Text="{Binding TodayStats.TotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
+                                    <TextBlock Classes="num-sm"
+                                               VerticalAlignment="Bottom"
+                                               Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
+                                               Text="{Binding TodayPnlPercent, StringFormat={}{0:+0.00;-0.00;0.00}%}"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="手续费" Classes="caption"/>
+                                <TextBlock Classes="num-lg"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Text="{Binding TodayStats.TotalCommission, StringFormat={}{0:F2}}"/>
+                            </StackPanel>
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="剩余交易次数" Classes="caption"/>
+                                <TextBlock Classes="num-lg" Text="{Binding RemainingDailyTrades}"/>
+                            </StackPanel>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- 右：监控开关 + 紧急动作（动作并入卡片，不再游离成图标列） -->
+                    <StackPanel Grid.Column="1" Spacing="{StaticResource DefaultSpacing}"
+                                VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                                    HorizontalAlignment="Right">
+                            <TextBlock Text="自动交易" Classes="caption" VerticalAlignment="Center"/>
+                            <ToggleSwitch Width="48"
+                                          VerticalAlignment="Center"
+                                          IsChecked="{Binding IsMonitorRunning, Mode=OneWay}"
+                                          IsEnabled="{Binding !IsTradingHalted}"
+                                          Command="{Binding ToggleMonitorCommand}"
+                                          ToolTip.Tip="开启后按策略自动下单；关闭立即停止监控"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                                    HorizontalAlignment="Right">
+                            <Button Classes="btn-secondary"
+                                    Content="余额详情"
+                                    Command="{Binding ShowBalanceDetailCommand}"/>
+                            <Button Classes="btn-secondary"
+                                    Content="刷新"
+                                    Command="{Binding RefreshCommand}"/>
+                            <!-- 两条紧急路径：停止（不平仓）/ 停止并平仓（危险方向，二次确认） -->
+                            <Button Classes="btn-secondary"
+                                    Content="紧急停止"
+                                    Command="{Binding StopStrategiesCommand}"
+                                    IsVisible="{Binding !IsTradingHalted}"
+                                    ToolTip.Tip="停止全部策略并撤销本应用条件单（不平仓）"/>
+                            <Button Classes="btn-danger"
+                                    Content="全部平仓"
+                                    Command="{Binding StopAndCloseAllCommand}"
+                                    IsVisible="{Binding !IsTradingHalted}"
+                                    ToolTip.Tip="紧急停止并市价平掉全部持仓，存在滑点风险"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </controls:CardView>
+        </StackPanel>
+
+        <!-- 交易确认（Human-in-the-Loop）已上移至应用级 TradeConfirmationService：全局对话框弹出，
+             不再依赖本页存活，此处不再渲染页内模态确认层 -->
+    </Grid>
+</UserControl>
