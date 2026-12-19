@@ -1,5 +1,4 @@
 using MarketAssistant.Applications.AlertCenter;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -11,13 +10,14 @@ namespace MarketAssistant.Services.Trading;
 /// 10 倍杠杆下价格反向 10% 即触发强平，该指标必须在告警中心可见。
 /// </summary>
 /// <remarks>
-/// <para>告警标题使用固定常量：联动门（AlertGate）按 (来源, 市场, 标的, 标题) 登记与解除，
-/// 标题必须是稳定字符串，否则条件恢复后无法精确释放门控。</para>
+/// <para>告警标题使用固定常量：联动门（AlertGate）按 (来源, 市场, 标的, 标题, 作用域) 登记与解除，
+/// 标题必须是稳定字符串，否则条件恢复后无法精确释放门控。作用域是本评估器所属环境的分区键——
+/// 强平风险属于具体账户，一个环境的告警解除不能放开另一个环境的门。</para>
 /// <para>Critical 级登记 <see cref="AlertTradingImpact.RequireConfirmation"/>——
 /// 持仓已接近强平时再向该标的加仓是高风险动作，必须人工确认；距离恢复后解除。</para>
 /// </remarks>
 public sealed class LiquidationRiskEvaluator(
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     TradingDataService dataService,
     IAlertCenterService alertCenterService,
     ILogger<LiquidationRiskEvaluator> logger)
@@ -31,6 +31,9 @@ public sealed class LiquidationRiskEvaluator(
     private readonly object _stateSync = new();
     private readonly Dictionary<string, LiquidationRiskLevel> _activeLevels = new(StringComparer.OrdinalIgnoreCase);
     private List<LiquidationRiskInfo> _latestRisks = [];
+
+    /// <summary>告警与联动门的作用域：本评估器所属环境的分区键，一个环境的告警解除不会放开另一个环境的门。</summary>
+    private string Scope => dataService.EnvironmentKey;
 
     /// <summary>最近一次评估的强平风险快照（UI 展示用）。</summary>
     public IReadOnlyList<LiquidationRiskInfo> LatestRisks
@@ -152,7 +155,8 @@ public sealed class LiquidationRiskEvaluator(
                     Title = CriticalTitle,
                     Content = $"{risk.Symbol} {(risk.IsShort ? "空头" : "多头")}持仓距强平价仅 {risk.DistancePercent:F1}%"
                               + $"（强平价 {risk.LiquidationPrice:N4}，标记价 {risk.MarkPrice:N4}），请立即补仓或减仓",
-                    TradingImpact = AlertTradingImpact.RequireConfirmation
+                    TradingImpact = AlertTradingImpact.RequireConfirmation,
+                    Scope = Scope
                 }, ct).ConfigureAwait(false);
             }
             else if (level == LiquidationRiskLevel.Warning)
@@ -165,7 +169,8 @@ public sealed class LiquidationRiskEvaluator(
                     Source = AlertSource.Risk,
                     Title = WarningTitle,
                     Content = $"{risk.Symbol} {(risk.IsShort ? "空头" : "多头")}持仓距强平价 {risk.DistancePercent:F1}%"
-                              + $"（强平价 {risk.LiquidationPrice:N4}），接近预警阈值"
+                              + $"（强平价 {risk.LiquidationPrice:N4}），接近预警阈值",
+                    Scope = Scope
                 }, ct).ConfigureAwait(false);
             }
 
@@ -217,7 +222,7 @@ public sealed class LiquidationRiskEvaluator(
         try
         {
             await alertCenterService.RaiseAlertClearedAsync(
-                AlertSource.Risk, MarketType.Crypto, symbol, title, ct).ConfigureAwait(false);
+                AlertSource.Risk, MarketType.Crypto, symbol, title, Scope, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

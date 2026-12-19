@@ -1,6 +1,5 @@
 using MarketAssistant.Applications.Favorites;
 using MarketAssistant.Infrastructure.Core;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace TestMarketAssistant.Applications;
 
@@ -46,6 +45,30 @@ public sealed class FavoriteCodeNormalizerTest
     public void Normalize_Crypto_ShouldConvertToBinanceFormat(string input, string expected)
     {
         Assert.AreEqual(expected, FavoriteCodeNormalizer.Normalize(input, MarketType.Crypto));
+    }
+
+    /// <summary>
+    /// 链上代币键的地址大小写有意义：EVM 地址规范为小写，Solana 保持原样——
+    /// 套用「统一大写」会把 base58 地址改成另一个（不存在的）地址。
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow("Ethereum:0x6982508145454Ce325dDbE47a25d4ec3d2311933", "ethereum:0x6982508145454ce325ddbe47a25d4ec3d2311933")]
+    [DataRow("eth:0x6982508145454ce325ddbe47a25d4ec3d2311933", "ethereum:0x6982508145454ce325ddbe47a25d4ec3d2311933")]
+    [DataRow("solana:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "solana:DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263")]
+    [DataRow("  bsc:0x25d887Ce7a35172C62FeBFD67a1856F20FaEbB00  ", "bsc:0x25d887ce7a35172c62febfd67a1856f20faebb00")]
+    public void Normalize_CryptoChainToken_ShouldKeepAddressSemantics(string input, string expected)
+    {
+        Assert.AreEqual(expected, FavoriteCodeNormalizer.Normalize(input, MarketType.Crypto));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow("pulsechain:0x6982508145454ce325ddbe47a25d4ec3d2311933")]
+    [DataRow("ethereum:0x6982")]
+    public void Normalize_CryptoChainToken_InvalidKeyThrows(string input)
+    {
+        Assert.ThrowsExactly<FriendlyException>(() => FavoriteCodeNormalizer.Normalize(input, MarketType.Crypto));
     }
 
     [TestMethod]

@@ -60,10 +60,12 @@ public sealed partial class AnalyzeAssetsExecutor(
             if (input.ScreenedAssets.Count == 0)
             {
                 _logger.LogWarning("[步骤3/3-{MarketType}] 未筛选到符合条件的资产", originalRequest.MarketType);
-                return CreateEmptyResult(
+                var emptyResult = CreateEmptyResult(
                     "未找到符合条件的资产，建议放宽筛选条件。",
                     originalRequest.IsNewsAnalysis ? SelectionType.NewsBased : SelectionType.UserRequest,
                     appliedCriteria);
+                PopulateScreeningDetails(emptyResult, input);
+                return emptyResult;
             }
 
             // 根据市场类型获取对应的数据格式化器
@@ -125,6 +127,7 @@ public sealed partial class AnalyzeAssetsExecutor(
 
             AttachScreeningQuotes(result, input.ScreenedAssets);
             result.AppliedCriteria = appliedCriteria;
+            PopulateScreeningDetails(result, input);
 
             _logger.LogInformation("[步骤3/3-{MarketType}] 分析完成，推荐 {Count} 个资产，置信度: {Score}",
                 originalRequest.MarketType, result.Recommendations.Count, result.ConfidenceScore);
@@ -154,6 +157,19 @@ public sealed partial class AnalyzeAssetsExecutor(
             recommendation.CurrentPrice = quote.Current;
             recommendation.ChangePercent = quote.Pct;
         }
+    }
+
+    internal static void PopulateScreeningDetails(InvestmentSelectionResult result, AssetScreeningResult input)
+    {
+        result.CandidateCount = input.ScreenedAssets.Count;
+        if (input.Screening is not { } screening)
+            return;
+
+        var missingQuotes = input.ScreenedAssets.Count(asset => asset.Current is null || asset.Pct is null);
+        var excluded = screening.ExcludedCount is { } count ? $"{count}" : "未知";
+        var overLimit = screening.OverLimitCount is { } limited ? $" · 池上限未纳入 {limited}" : "";
+        var quoteLimit = missingQuotes > 0 ? $" · {missingQuotes} 个候选缺现价或涨跌幅" : "";
+        result.ScreeningDetails = $"{screening.Source} · 候选 {result.CandidateCount} · 筛选排除 {excluded}{overLimit}{quoteLimit}。{screening.DataLimitation}";
     }
 
     internal static List<string> ValidateResult(

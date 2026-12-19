@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Services.Settings;
+using Microsoft.Data.Sqlite;
 
 namespace TestMarketAssistant.Infrastructure;
 
@@ -34,7 +35,7 @@ internal sealed class InMemorySecureSettingsStore : ISecureSettingsStore
 }
 
 /// <summary>
-/// 测试期间独占的临时目录，<see cref="Dispose"/> 时递归删除。
+/// 测试期间独占的临时目录，<see cref="Dispose"/> 时先释放目录内数据库的连接池，再递归删除。
 /// 用于把配置服务从真实的 <c>AppDataDirectory</c> 上摘下来，避免测试读写开发者本机配置。
 /// </summary>
 internal sealed class TemporaryDirectory : IDisposable
@@ -52,8 +53,19 @@ internal sealed class TemporaryDirectory : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(Path))
-            Directory.Delete(Path, recursive: true);
+        if (!Directory.Exists(Path))
+            return;
+
+        // 只释放本目录下数据库的连接池再删除文件（Windows 上文件被占用会删除失败）。
+        // 不要用 SqliteConnection.ClearAllPools()：它是进程级的，并行运行的其它测试正在打开的连接会被一并释放，
+        // 偶发 ObjectDisposedException（压力复现：3 个线程反复清池时，每万次打开约出现 1~2 次）
+        foreach (var databaseFile in Directory.EnumerateFiles(Path, "*.db", SearchOption.AllDirectories))
+        {
+            using var connection = new SqliteConnection($"Data Source={databaseFile}");
+            SqliteConnection.ClearPool(connection);
+        }
+
+        Directory.Delete(Path, recursive: true);
     }
 }
 

@@ -35,7 +35,7 @@ public sealed class TradeExecutorFuturesFlowTest
 
     private static Mock<TradingDataService> CreateData(int leverage = 10)
     {
-        var data = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var data = new Mock<TradingDataService>(TradingRuntimeTestKit.TestEnvironment, NullLogger<TradingDataService>.Instance);
         data.Setup(d => d.LoadRiskConfigAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RiskConfig { FuturesLeverage = leverage });
         data.Setup(d => d.SaveTradeRecordAsync(It.IsAny<TradeRecord>(), It.IsAny<CancellationToken>()))

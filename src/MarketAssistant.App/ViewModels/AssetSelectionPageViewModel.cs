@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.InvestmentSelection;
 using MarketAssistant.Applications.InvestmentSelection.Models;
 using MarketAssistant.Services.Market;
+using MarketAssistant.Services.Navigation;
 using Microsoft.Extensions.Logging;
 using System.Collections.ObjectModel;
 
@@ -34,7 +35,7 @@ public enum SelectionModeType
     QuickStrategy
 }
 
-public partial class AssetSelectionPageViewModel : ViewModelBase, IRecipient<AssetFavoritesChanged>, IDisposable
+public partial class AssetSelectionPageViewModel : ViewModelBase, INavigationAware, IRecipient<AssetFavoritesChanged>, IDisposable
 {
     private readonly InvestmentSelectionService _investmentSelectionService;
     private readonly MarketContext _marketContext;
@@ -222,6 +223,7 @@ public partial class AssetSelectionPageViewModel : ViewModelBase, IRecipient<Ass
 
         // 旧市场的在途任务与结果在新市场下不再成立（收藏归属、跳转目标都依赖市场），继续运行只会白耗 Token
         _runCts?.Cancel();
+        _lastRun = null;
         SelectionResult = null;
         FailureMessage = string.Empty;
 
@@ -327,6 +329,10 @@ public partial class AssetSelectionPageViewModel : ViewModelBase, IRecipient<Ass
         SelectionModeType.NewsAnalysis => $"根据新闻内容进行{SelectionNoun}",
         _ => $"使用预设的快速{SelectionNoun}策略"
     };
+
+    public void OnNavigatedTo(object? parameter, bool isReactivation) { }
+
+    public void OnNavigatedFrom() => _runCts?.Cancel();
 
     public void Dispose()
     {

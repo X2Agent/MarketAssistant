@@ -103,6 +103,11 @@ public static class AppInfo
     public const string McpSecretsStoreName = "mcpservers.bin";
 
     /// <summary>
+    /// Hyperliquid Agent 钱包凭证安全存储名称（私钥比 API Key 敏感，不并入 trading-credentials.dat）。
+    /// </summary>
+    public const string HyperliquidSecretsStoreName = "hyperliquid.bin";
+
+    /// <summary>
     /// MCP服务器配置文件名称
     /// </summary>
     public const string MCPServerConfigFileName = "mcpservers.json";

@@ -7,7 +7,6 @@ using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
-using MarketAssistant.Infrastructure.Providers;
 using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Settings;
 using MarketAssistant.Services.Trading;
@@ -16,6 +15,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using TestMarketAssistant.Application;
 
 namespace TestMarketAssistant;
 
@@ -290,6 +290,7 @@ public sealed class MarketAnalysisDegradationTest
             new AnalysisReportCache(marketContext),
             marketContext,
             new InMemoryArtifactStore(),
+            ChainTokenFixtures.CreateMarketService(),
             NullLogger<MarketAnalysisWorkflow>.Instance);
 
         // 进度事件由降级回调（Executor 线程）与事件循环并发发布，收集端必须自己保证线程安全

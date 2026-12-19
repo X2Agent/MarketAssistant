@@ -9,8 +9,8 @@ namespace MarketAssistant.Services.Trading;
 /// </summary>
 internal sealed class PositionRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, environment, logger)
+    TradingEnvironment environment,
+    Microsoft.Extensions.Logging.ILogger logger) : TradingEnvironmentRepositoryBase(schema, environment, logger)
 {
 
     /// <summary>
@@ -35,7 +35,7 @@ internal sealed class PositionRepository(
             VALUES (@id, @environment, @symbol, @side, @qty, @entry, 0, @stratId, @openedAt)
             """;
         cmd.Parameters.AddWithValue("@id", position.Id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@symbol", position.Symbol);
         cmd.Parameters.AddWithValue("@side", (int)position.Side);
         cmd.Parameters.AddWithValue("@qty", ToDb(position.Quantity));
@@ -78,7 +78,7 @@ internal sealed class PositionRepository(
                       (SELECT 1 FROM strategies WHERE id = @strategy AND type IN (@gridType, @aiType)))
                 ORDER BY opened_at ASC
                 """;
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@symbol", symbol);
         cmd.Parameters.AddWithValue("@side", (int)side);
         cmd.Parameters.AddWithValue("@strategy", (object?)gridStrategyId ?? DBNull.Value);
@@ -145,7 +145,7 @@ internal sealed class PositionRepository(
                 WHERE environment = @environment AND (quantity - closed_quantity) > 0
                 ORDER BY opened_at ASC
                 """;
-            cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+            cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         }
         else
         {
@@ -155,7 +155,7 @@ internal sealed class PositionRepository(
                 WHERE environment = @environment AND symbol = @symbol AND (quantity - closed_quantity) > 0
                 ORDER BY opened_at ASC
                 """;
-            cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+            cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
             cmd.Parameters.AddWithValue("@symbol", symbol);
         }
 
@@ -181,7 +181,7 @@ internal sealed class PositionRepository(
             FROM positions
             WHERE environment = @environment AND symbol = @symbol AND side = @side AND (quantity - closed_quantity) > 0
             """;
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@symbol", symbol);
         cmd.Parameters.AddWithValue("@side", (int)PositionSide.Long);
 
@@ -221,7 +221,7 @@ internal sealed class PositionRepository(
                 WHERE environment = @environment AND symbol = @symbol AND side = @side AND (quantity - closed_quantity) > 0
                 ORDER BY opened_at ASC
                 """;
-            selectCmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+            selectCmd.Parameters.AddWithValue("@environment", EnvironmentKey);
             selectCmd.Parameters.AddWithValue("@symbol", symbol);
             selectCmd.Parameters.AddWithValue("@side", (int)side);
 
@@ -258,7 +258,7 @@ internal sealed class PositionRepository(
                     VALUES (@id, @environment, @symbol, @side, @qty, @entry, 0, NULL, @openedAt)
                     """;
                 insertCmd.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("N"));
-                insertCmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+                insertCmd.Parameters.AddWithValue("@environment", EnvironmentKey);
                 insertCmd.Parameters.AddWithValue("@symbol", symbol);
                 insertCmd.Parameters.AddWithValue("@side", (int)side);
                 insertCmd.Parameters.AddWithValue("@qty", ToDb(targetRemainingQty));
@@ -294,7 +294,7 @@ internal sealed class PositionRepository(
                     VALUES (@id, @environment, @symbol, @side, @qty, @entry, 0, NULL, @openedAt)
                     """;
                 addCmd.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("N"));
-                addCmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+                addCmd.Parameters.AddWithValue("@environment", EnvironmentKey);
                 addCmd.Parameters.AddWithValue("@symbol", symbol);
                 addCmd.Parameters.AddWithValue("@side", (int)side);
                 addCmd.Parameters.AddWithValue("@qty", ToDb(delta));
@@ -337,7 +337,7 @@ internal sealed class PositionRepository(
             Quantity = ReadDecimal(reader, reader.GetOrdinal("quantity")),
             EntryPrice = ReadDecimal(reader, reader.GetOrdinal("entry_price")),
             ClosedQuantity = ReadDecimal(reader, reader.GetOrdinal("closed_quantity")),
-            OpenedAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("opened_at")), CultureInfo.InvariantCulture)
+            OpenedAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("opened_at")), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
         };
 
         var sidOrd = reader.GetOrdinal("strategy_id");

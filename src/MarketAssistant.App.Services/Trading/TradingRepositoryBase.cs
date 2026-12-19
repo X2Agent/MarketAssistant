@@ -1,35 +1,19 @@
 using System.Globalization;
-using MarketAssistant.Trading.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
-/// 交易仓储基类（internal）：封装环境 key 解析、decimal 存取辅助、连接获取与延迟初始化。
+/// 交易仓储基类（internal）：封装 decimal 存取辅助、连接获取与延迟初始化。
 /// 各仓储继承本类，仅关注自身的 CRUD SQL；schema 初始化统一由 <see cref="TradingSchemaInitializer"/> 负责。
+/// 与环境无关的全局状态（紧急停止标记）直接继承本类；按环境分区的仓储继承 <see cref="TradingEnvironmentRepositoryBase"/>。
 /// </summary>
-internal abstract class TradingRepositoryBase(
-    TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    ILogger logger)
+internal abstract class TradingRepositoryBase(TradingSchemaInitializer schema, ILogger logger)
 {
     private readonly TradingSchemaInitializer _schema = schema;
-    private readonly TradingEnvironmentService _environment = environment;
 
     protected ILogger Logger { get; } = logger;
-
-    /// <summary>
-    /// 4 种交易模式各自独立的环境 key，确保现货实盘、现货 Demo、合约实盘、合约 Testnet
-    /// 的策略、交易记录、持仓、风控配置互不混淆。
-    /// </summary>
-    protected string CurrentEnvironmentKey => TradingEnvironmentKeys.FromMode(_environment.CurrentMode);
-
-    /// <summary>
-    /// 当前是否为合约模式（合约买卖方向需结合持仓判断开平仓）
-    /// </summary>
-    protected bool IsFuturesMode => _environment.CurrentMode is
-        TradingMode.LiveFutures or TradingMode.FuturesTestnet;
 
     protected Task EnsureInitializedAsync() => _schema.EnsureSchemaInitializedAsync();
 

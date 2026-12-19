@@ -1,12 +1,15 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MarketAssistant.Applications.Settings;
+using MarketAssistant.Services.Agents.Analysts;
 using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Mcp;
 using MarketAssistant.Services.Navigation;
 using MarketAssistant.Services.Notification;
 using Microsoft.Extensions.Logging;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Reflection;
 
 namespace MarketAssistant.ViewModels;
 
@@ -116,6 +119,12 @@ public partial class MCPConfigPageViewModel : ViewModelBase, INavigationAware
 
     [ObservableProperty]
     private ObservableCollection<McpToolSelectionItem> _toolItems = [];
+
+    /// <summary>
+    /// 可勾选的分析师：不含协调分析师；不按当前市场过滤，否则保存时会丢掉另一个市场下的勾选。
+    /// </summary>
+    [ObservableProperty]
+    private ObservableCollection<McpAnalystTargetItem> _analystTargetItems = [];
 
     // 表单校验错误信息（保存/测试时触发，修正后即时清除）
     [ObservableProperty]
@@ -249,6 +258,7 @@ public partial class MCPConfigPageViewModel : ViewModelBase, INavigationAware
             Category = SelectedConfig.Category,
             AllowedTools = [.. SelectedConfig.AllowedTools],
             AllowAllTools = SelectedConfig.AllowAllTools,
+            AnalystTargets = [.. SelectedConfig.AnalystTargets],
             ToolsSchemaVersion = SelectedConfig.ToolsSchemaVersion
         };
         LoadConfigToUI(_editingConfig);
@@ -539,6 +549,18 @@ public partial class MCPConfigPageViewModel : ViewModelBase, INavigationAware
             TestStatus = "该服务器尚未勾选任何工具，当前不会暴露任何工具，请点击加载工具列表后勾选";
         }
 
+        AnalystTargetItems.Clear();
+        foreach (var type in AnalystTypeRegistry.GetConcreteAnalystTypes().Where(type => type != typeof(CoordinatorAnalystAgent)))
+        {
+            AnalystTargetItems.Add(new McpAnalystTargetItem
+            {
+                Id = type.Name,
+                DisplayName = type.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? type.Name,
+                Description = type.GetCustomAttribute<DescriptionAttribute>()?.Description ?? string.Empty,
+                IsSelected = config.AnalystTargets.Contains(type.Name)
+            });
+        }
+
         // 环境变量转为文本
         if (config.EnvironmentVariables != null && config.EnvironmentVariables.Count > 0)
         {
@@ -570,8 +592,12 @@ public partial class MCPConfigPageViewModel : ViewModelBase, INavigationAware
         config.AllowedTools = AllowAllTools
             ? []
             : [.. ToolItems.Where(item => item.IsSelected).Select(item => item.Name)];
+        config.AnalystTargets = SelectedAnalystTargets();
         config.EnvironmentVariables = ParseEnvironmentVariables();
     }
+
+    private List<string> SelectedAnalystTargets() =>
+        [.. AnalystTargetItems.Where(item => item.IsSelected).Select(item => item.Id)];
 
     /// <summary>
     /// 解析环境变量文本（格式: KEY=VALUE，每行一个）
@@ -685,9 +711,12 @@ public partial class MCPConfigPageViewModel : ViewModelBase, INavigationAware
     {
         try
         {
+            // 未保存的修改属于正在编辑的那台，不是要切换过去的目标；新建后还没保存的服务器没有名字
+            var editingName = _editingConfig!.Name is { Length: > 0 } name ? name : "新建的服务器";
+            var targetName = target.Name is { Length: > 0 } n ? n : target.Id;
             var confirmed = await _dialogService.ShowConfirmationAsync(
                 "未保存的修改",
-                $"服务器「{(target.Name is { Length: > 0 } n ? n : target.Id)}」有未保存的修改，切换后将丢弃这些修改。是否继续？",
+                $"服务器「{editingName}」有未保存的修改，切换到「{targetName}」后将丢弃这些修改。是否继续？",
                 "丢弃并切换",
                 "继续编辑");
 
@@ -731,7 +760,8 @@ public partial class MCPConfigPageViewModel : ViewModelBase, INavigationAware
             || !string.Equals(Command, _editingConfig.Command, StringComparison.Ordinal)
             || !string.Equals(Arguments, _editingConfig.Arguments, StringComparison.Ordinal)
             || !AreDictionariesEqual(ParseEnvironmentVariables(), _editingConfig.EnvironmentVariables)
-            || !AreAllowedToolsEqual();
+            || !AreAllowedToolsEqual()
+            || !SelectedAnalystTargets().ToHashSet(StringComparer.Ordinal).SetEquals(_editingConfig.AnalystTargets);
     }
 
     /// <summary>

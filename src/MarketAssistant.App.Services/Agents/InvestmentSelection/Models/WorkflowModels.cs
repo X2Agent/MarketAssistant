@@ -68,6 +68,8 @@ public record AssetScreeningResult
     /// </summary>
     public object? Criteria { get; init; }
 
+    public AssetScreenerResult? Screening { get; init; }
+
     /// <summary>
     /// 原始请求信息（用于步骤3分析）
     /// </summary>

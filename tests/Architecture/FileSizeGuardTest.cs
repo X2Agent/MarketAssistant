@@ -58,8 +58,8 @@ public sealed class FileSizeGuardTest
             + "进度计时器与流式增量渲染耦合较紧，待 M3 回测接入时一并重构。",
 
         ["src/MarketAssistant.App.Services/Agents/MarketAnalysis/MarketAnalysisWorkflow.cs"] =
-            "已于本轮完成职责拆分（1086 → 768 行）：进度跟踪、模型解析、"
-            + "分析师创建各自独立成 partial 文件。剩余部分为分析编排主体"
+            "已完成职责拆分（原 1086 行，现约 800 行）：进度跟踪、模型解析、"
+            + "分析师创建、链上代币上下文各自独立成 partial 文件。剩余部分为分析编排主体"
             + "（AnalyzeAsync + ExecuteWorkflowAsync），再切分会破坏编排可读性。",
 
         ["src/MarketAssistant.App.Services/Trading/TradeExecutor.cs"] =
@@ -77,11 +77,7 @@ public sealed class FileSizeGuardTest
 
         ["src/MarketAssistant.App.Services/Agents/MarketChatSession.cs"] =
             "会话编排 + 历史压缩 + Token 统计，已有 2 个测试覆盖，"
-            + "待与记忆（M3 方向）一并演进时拆分。",
-
-        ["src/MarketAssistant.App.Services/Applications/PriceAlert/PriceAlertService.cs"] =
-            "价格告警规则 + 触发判定 + 数据库迁移，暂无单元测试。"
-            + "与交易风控耦合，先补测试再拆。"
+            + "待与记忆（M3 方向）一并演进时拆分。"
     };
 
     [TestMethod]
@@ -172,12 +168,12 @@ public sealed class FileSizeGuardTest
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 治理采用递减预算而非"过半即可"：后者在当前状态下（8 个超限全部豁免）
+    /// 治理采用递减预算而非"过半即可"：后者在起始状态下（8 个超限全部豁免）
     /// 会立刻失败，等于要求先清零再登记，而清零需要先豁免才能提交拆分成果——
     /// 陷入死锁。
     /// </para>
     /// <para>
-    /// 此处登记当前存量 8 个作为起点，此后<b>只能减少不能增加</b>。
+    /// 预算起点是 8 个存量，此后<b>只能减少不能增加</b>。
     /// 每拆掉一个文件就把数值改小一格；需要增加时必须同时在本文件注释中
     /// 说明新增原因并给出偿还计划，否则视为治理倒退。
     /// </para>
@@ -187,7 +183,7 @@ public sealed class FileSizeGuardTest
     /// 条目不能指向已删文件、不能指向已合规文件、总数不能超出预算。
     /// </para>
     /// </remarks>
-    private const int AllowListBudget = 8;
+    private const int AllowListBudget = 7;
 
     /// <summary>枚举参与约束的源文件（排除生成物与 IDE 目录）。</summary>
     private static IEnumerable<string> EnumerateSourceFiles()

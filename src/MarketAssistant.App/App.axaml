@@ -21,6 +21,7 @@
                      放在 Resources 而非 Styles —— 资源查找优先 Resources，这是覆盖 FluentTheme
                      内置 {x:Type ToggleSwitch} 主题的干净途径。 -->
                 <ResourceInclude Source="/Resources/Styles/ToggleSwitchStyles.axaml"/>
+                <ResourceInclude Source="avares://Coachlight.Avalonia/Themes/Coachlight.axaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

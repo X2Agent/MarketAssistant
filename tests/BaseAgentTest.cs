@@ -4,8 +4,10 @@ using MarketAssistant.Services;
 using MarketAssistant.Services.Settings;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using TestMarketAssistant.Infrastructure;
 
 namespace TestMarketAssistant;
 
@@ -21,6 +23,7 @@ public class BaseAgentTest
     protected IAnalystAgentFactory _analystAgentFactory = null!;
     protected IHttpClientFactory _httpClientFactory = null!;
     protected IUserSettingService _userSettingService = null!;
+    private TemporaryDirectory? _mcpDirectory;
 
     /// <summary>
     /// 环境中是否配置了真实 LLM API Key
@@ -100,6 +103,12 @@ public class BaseAgentTest
         userSettingServiceMock.Setup(x => x.CurrentSetting).Returns(testUserSetting);
         services.AddSingleton<IUserSettingService>(userSettingServiceMock.Object);
 
+        // 分析师工厂与分析缓存依赖 MCP 配置：同样摘离真实 AppData 与系统钥匙串，
+        // 否则无 keyring 的 CI 环境里默认构造会抛 SecureSettingsException，开发机上还会读到本机的 MCP 配置
+        _mcpDirectory = new TemporaryDirectory();
+        services.RemoveAll<MCPServerConfigService>();
+        services.AddSingleton(TestConfigServices.CreateMcpServerConfigService(_mcpDirectory));
+
         // 注册 IEmbeddingGenerator（RAG 测试依赖），通过 IEmbeddingFactory 创建
         // 仅当配置了 Jina EmbeddingApiKey 时注册，避免无密钥场景下工厂构造抛异常
         if (!string.IsNullOrEmpty(embeddingApiKey))
@@ -126,5 +135,7 @@ public class BaseAgentTest
                 disposable.Dispose();
                 break;
         }
+
+        _mcpDirectory?.Dispose();
     }
 }

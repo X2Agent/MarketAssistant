@@ -5,157 +5,249 @@
              xmlns:vm="using:MarketAssistant.ViewModels.Trading"
              xmlns:models="using:MarketAssistant.Trading.Models"
              xmlns:controls="using:MarketAssistant.Views.Controls"
-             xmlns:trading="using:MarketAssistant.Views.Components.Trading"
              xmlns:converters="using:MarketAssistant.Converters"
-             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="800"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
              x:Class="MarketAssistant.Views.Pages.Trading.TradeHistoryView"
              x:DataType="vm:TradeHistoryViewModel">
 
-    <!-- 复盘页签的「成交与绩效」分段：实盘绩效（含影子对照）+ 当前环境的订单记录。
-         整段只有这一层 ScrollViewer：绩效卡与筛选条会随记录一起滚动，窗口较矮时不会把记录列表挤没。 -->
+    <!-- 策略运行页的「成交记录」分段：筛选与摘要一行、当前环境的订单记录一张表、统计口径一行脚注。
+         表格是虚拟化的 DataGrid，自己滚动，所以本视图不套 ScrollViewer，高度由交易台的分段容器给定：
+         记录再多也只渲染可见行，不会把整页撑长。工具栏与脚注固定，只有表格行滚动。 -->
 
     <UserControl.Resources>
         <converters:PriceChangeColorConverter x:Key="PnlColorConverter"/>
-        <!-- 交易对筛选框宽度：比输入框默认宽度窄，避免挤压右侧统计摘要 -->
-        <x:Double x:Key="FilterSymbolWidth">220</x:Double>
-        <!-- 指标行子项外边距：右侧 24 沿用原横向排布的 SectionSpacing，底部 8 是折行后的行距 -->
-        <Thickness x:Key="MetricItemMargin">0,0,24,8</Thickness>
+        <converters:EnumDescriptionConverter x:Key="EnumDescriptionConverter"/>
+        <converters:PriceTextConverter x:Key="PriceTextConverter"/>
+        <!-- 交易对筛选框宽度：比输入框默认宽度窄，避免挤压右侧摘要 -->
+        <x:Double x:Key="FilterSymbolWidth">200</x:Double>
     </UserControl.Resources>
 
-    <UserControl.Styles>
-        <!-- 指标行：每项右侧 24、底部 8 的外边距，折行后项与项之间仍有间距 -->
-        <Style Selector="WrapPanel.metrics > StackPanel">
-            <Setter Property="Margin" Value="{StaticResource MetricItemMargin}"/>
-        </Style>
-    </UserControl.Styles>
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource DefaultSpacing}">
 
-    <ScrollViewer>
-        <StackPanel Spacing="{StaticResource DefaultSpacing}">
-
-            <!-- 分段内标题：card-title + caption。
-                 记录按当前交易环境隔离，且包含已取消 / 失败的订单，副标题据实说明范围 -->
-            <StackPanel Spacing="{StaticResource TinySpacing}">
-                <TextBlock Classes="card-title" Text="成交与绩效"/>
-                <TextBlock Classes="caption" Text="策略的实盘绩效，以及当前环境最近 100 条订单记录（含已取消与失败）· 可按交易对筛选"/>
+        <!-- ===== 工具栏：左筛选，右摘要（实盘绩效 + 今日成交 / 手续费） ===== -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource DefaultSpacing}">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                <TextBox Text="{Binding FilterSymbol}"
+                         PlaceholderText="交易对（如 BTCUSDT）"
+                         MinWidth="{StaticResource FilterSymbolWidth}"
+                         VerticalAlignment="Center">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding FilterCommand}"/>
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <Button Content="筛选"
+                        Command="{Binding FilterCommand}"
+                        Classes="btn-secondary"/>
+                <!-- 只在输入了交易对时出现：没有筛选条件就没有需要清除的东西 -->
+                <Button Content="清除"
+                        Command="{Binding ClearFilterCommand}"
+                        Classes="btn-ghost"
+                        IsVisible="{Binding FilterSymbol, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
             </StackPanel>
 
-            <!-- ===== 实盘绩效：迁自原监控页的「策略绩效」，口径与文案不变 ===== -->
-            <!-- 首屏骨架：与下方绩效卡同一结构（标题 + 三项指标 + 影子对照行） -->
-            <controls:SkeletonCard IsVisible="{Binding IsInitialLoading}">
-                <StackPanel Spacing="{StaticResource SmallSpacing}">
-                    <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="72"/>
-                    <controls:SkeletonLines Row="BodySm" LineCount="2"/>
+            <!-- 摘要：标签 caption + 数值 num，窄窗放不下时整项折行 -->
+            <WrapPanel Grid.Column="1"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Center"
+                       ItemSpacing="{StaticResource SectionSpacing}"
+                       LineSpacing="{StaticResource TinySpacing}">
+                <!-- 实盘绩效：还没有平仓成交（或加载失败）时用一句说明代替三项指标 -->
+                <TextBlock Classes="caption"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding !HasPerformance}"
+                           Text="{Binding PerformanceHintText}"/>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                            IsVisible="{Binding HasPerformance}">
+                    <TextBlock Classes="caption" Text="胜率" VerticalAlignment="Center"/>
+                    <TextBlock Classes="num" VerticalAlignment="Center"
+                               Text="{Binding PerformanceWinRatePercent, StringFormat={}{0:F1}%}"/>
                 </StackPanel>
-            </controls:SkeletonCard>
-
-            <controls:CardView Header="实盘绩效" IsVisible="{Binding !IsInitialLoading}">
-                <StackPanel Spacing="{StaticResource SmallSpacing}">
-                    <!-- 实盘：三项核心指标沿用状态主卡的“小标签 + 大数字”写法；统计口径放在下方说明行 -->
-                    <StackPanel Spacing="{StaticResource SmallSpacing}" IsVisible="{Binding HasPerformance}">
-                        <!-- 窄窗放不下时整项折行（子项外边距见 WrapPanel.metrics 样式） -->
-                        <WrapPanel Classes="metrics">
-                            <StackPanel Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="胜率" Classes="caption"/>
-                                <TextBlock Classes="num-lg"
-                                           Text="{Binding PerformanceWinRatePercent, StringFormat={}{0:F1}%}"/>
-                            </StackPanel>
-                            <StackPanel Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="总盈亏 (USDT)" Classes="caption"/>
-                                <TextBlock Classes="num-lg"
-                                           Foreground="{Binding PerformanceTotalPnl, Converter={StaticResource PnlColorConverter}}"
-                                           Text="{Binding PerformanceTotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
-                            </StackPanel>
-                            <StackPanel Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="最大回撤 (USDT)" Classes="caption"/>
-                                <TextBlock Classes="num-lg"
-                                           Text="{Binding PerformanceMaxDrawdown, StringFormat={}{0:F2}}"/>
-                            </StackPanel>
-                        </WrapPanel>
-                        <TextBlock Classes="caption" TextWrapping="Wrap">
-                            <TextBlock.Text>
-                                <MultiBinding StringFormat="{}{0} 个策略 · 平仓 {1} 笔 · 最大回撤取单个策略的最大值">
-                                    <Binding Path="PerformanceStrategyCount"/>
-                                    <Binding Path="PerformanceClosedTrades"/>
-                                </MultiBinding>
-                            </TextBlock.Text>
-                        </TextBlock>
-                    </StackPanel>
-                    <TextBlock Classes="caption"
-                               TextWrapping="Wrap"
-                               IsVisible="{Binding !HasPerformance}"
-                               Text="{Binding PerformanceHintText}"/>
-                    <Border Background="{DynamicResource SurfaceVariantBrush}"
-                            CornerRadius="{StaticResource TinyCornerRadius}"
-                            Padding="{StaticResource SmallCardPadding}">
-                        <TextBlock Text="{Binding ShadowPerformanceText}"
-                                   Classes="caption"
-                                   TextWrapping="Wrap"/>
-                    </Border>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                            IsVisible="{Binding HasPerformance}">
+                    <TextBlock Classes="caption" Text="总盈亏" VerticalAlignment="Center"/>
+                    <TextBlock Classes="num" VerticalAlignment="Center"
+                               Foreground="{Binding PerformanceTotalPnl, Converter={StaticResource PnlColorConverter}}"
+                               Text="{Binding PerformanceTotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
                 </StackPanel>
-            </controls:CardView>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                            IsVisible="{Binding HasPerformance}">
+                    <TextBlock Classes="caption" Text="最大回撤" VerticalAlignment="Center"/>
+                    <TextBlock Classes="num" VerticalAlignment="Center"
+                               Text="{Binding PerformanceMaxDrawdown, StringFormat={}{0:F2}}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                    <TextBlock Classes="caption" Text="今日成交" VerticalAlignment="Center"/>
+                    <TextBlock Classes="num" VerticalAlignment="Center"
+                               Text="{Binding TodayStats.TradeCount, StringFormat={}{0} 笔}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                    <TextBlock Classes="caption" Text="今日手续费" VerticalAlignment="Center"/>
+                    <TextBlock Classes="num" VerticalAlignment="Center"
+                               Text="{Binding TodayStats.TotalCommission, StringFormat={}{0:F2}}"/>
+                </StackPanel>
+            </WrapPanel>
+        </Grid>
 
-            <!-- 筛选工具栏：与其余分段同用 CardView（圆角 12），不再单独用 8 圆角的裸 Border -->
-            <controls:CardView>
-                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto"
-                      ColumnSpacing="{StaticResource SmallSpacing}"
-                      VerticalAlignment="Center">
-                    <TextBox Grid.Column="0"
-                             Text="{Binding FilterSymbol}"
-                             PlaceholderText="交易对（如 BTCUSDT）"
-                             MinWidth="{StaticResource FilterSymbolWidth}"/>
-                    <Button Grid.Column="1"
-                            Content="筛选"
-                            Command="{Binding FilterCommand}"
-                            Classes="btn-primary"/>
-                    <Button Grid.Column="2"
-                            Content="清除"
-                            Command="{Binding ClearFilterCommand}"
-                            Classes="btn-secondary"/>
-
-                    <!-- 今日摘要：数值用 num-sm，标签用 caption，与状态主卡指标一致 -->
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="{StaticResource SectionSpacing}"
-                                VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                            <TextBlock Classes="caption" Text="今日成交" VerticalAlignment="Center"/>
-                            <TextBlock Classes="num" Text="{Binding TodayStats.TradeCount}" VerticalAlignment="Center"/>
-                            <TextBlock Classes="caption" Text="笔" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                            <TextBlock Classes="caption" Text="今日盈亏" VerticalAlignment="Center"/>
-                            <TextBlock Classes="num"
-                                       VerticalAlignment="Center"
-                                       Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
-                                       Text="{Binding TodayStats.TotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-            </controls:CardView>
-
-            <!-- 记录列表 -->
+        <!-- ===== 订单记录表 ===== -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderThickness="{StaticResource NoBorderThickness}"
+                CornerRadius="{StaticResource CardCornerRadius}"
+                ClipToBounds="True">
             <Panel>
-                <!-- 首屏骨架：5 条记录卡。头部 14 / 明细 12，两段字号不同。 -->
-                <controls:SkeletonList Count="5"
-                                       Spacing="{StaticResource TinySpacing}"
-                                       IsVisible="{Binding IsInitialLoading}">
-                    <controls:SkeletonList.ItemTemplate>
-                        <DataTemplate>
-                            <controls:SkeletonCard Variant="Row">
-                                <StackPanel Spacing="{StaticResource TinySpacing}">
-                                    <controls:SkeletonLines Row="BodySm" LineWidths="96"/>
-                                    <controls:SkeletonLines Row="Caption" LineWidths="320"/>
-                                </StackPanel>
-                            </controls:SkeletonCard>
-                        </DataTemplate>
-                    </controls:SkeletonList.ItemTemplate>
-                </controls:SkeletonList>
+                <!-- 首屏骨架：表格行高的灰条 -->
+                <controls:SkeletonLines Row="BodySm" LineCount="8" Spacing="14"
+                                        Margin="{StaticResource DefaultMargin}"
+                                        IsVisible="{Binding IsInitialLoading}"/>
 
-                <ItemsControl ItemsSource="{Binding Records}" IsVisible="{Binding IsReady}">
-                    <ItemsControl.ItemTemplate>
+                <!-- 点击某行展开 AI 决策推理；类型、请求量、手续费与滑点这些次要字段与成交量并列成列，
+                     取消 / 失败且无成交的记录只显示请求量，不再写“成交 0 @ 0” -->
+                <DataGrid ItemsSource="{Binding Records}"
+                          IsVisible="{Binding IsReady}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserSortColumns="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          SelectionMode="Single"
+                          RowDetailsVisibilityMode="VisibleWhenSelected">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="时间" Width="Auto">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <TextBlock Classes="caption"
+                                               FontFamily="{StaticResource DataFontFamily}"
+                                               Margin="12,0"
+                                               VerticalAlignment="Center"
+                                               Text="{Binding LocalTimeText}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="交易对" Width="Auto">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <StackPanel Orientation="Horizontal"
+                                                Spacing="{StaticResource SmallSpacing}"
+                                                Margin="12,0"
+                                                VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Symbol}"
+                                                   FontWeight="{DynamicResource WeightTitle}"
+                                                   VerticalAlignment="Center"/>
+                                        <!-- 带 AI 决策推理的记录：行尾标签提示，点击该行展开推理 -->
+                                        <controls:StatusTag Text="AI"
+                                                            Classes="info"
+                                                            IsVisible="{Binding AIReasoning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                            ToolTip.Tip="点击该行查看 AI 决策推理"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- 方向（买红卖绿）与订单类型同属“这是一笔什么单”，并成一列：表头自带约 32px 的排序箭头留白，
+                             列越多越浪费宽度，窗口较窄时整表才放得下 -->
+                        <DataGridTemplateColumn Header="方向 / 类型" Width="Auto">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <StackPanel Orientation="Horizontal"
+                                                Spacing="{StaticResource SmallSpacing}"
+                                                Margin="12,0"
+                                                VerticalAlignment="Center">
+                                        <controls:StatusTag Text="{Binding Side, Converter={StaticResource EnumDescriptionConverter}}"
+                                                            Classes.bullish="{Binding Side, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:OrderSide.Buy}}"
+                                                            Classes.bearish="{Binding Side, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:OrderSide.Sell}}"/>
+                                        <TextBlock Classes="caption"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding OrderType, Converter={StaticResource EnumDescriptionConverter}}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- 状态：已成交绿、部分成交橙、待成交蓝、失败红，已取消保持中性 -->
+                        <DataGridTemplateColumn Header="状态" Width="Auto">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <controls:StatusTag Margin="12,0"
+                                                        Text="{Binding Status, Converter={StaticResource EnumDescriptionConverter}}"
+                                                        Classes.success="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:TradeRecordStatus.Filled}}"
+                                                        Classes.warning="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:TradeRecordStatus.PartiallyFilled}}"
+                                                        Classes.info="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:TradeRecordStatus.Pending}}"
+                                                        Classes.danger="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:TradeRecordStatus.Failed}}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTemplateColumn Header="成交 / 请求" Width="1.6*" MinWidth="170">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <Panel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Classes="num" IsVisible="{Binding HasFill}">
+                                            <Run Text="{Binding ExecutedQty, StringFormat={}{0:0.########}}"/><Run Text=" @ "/><Run Text="{Binding ExecutedPrice, Converter={StaticResource PriceTextConverter}}"/>
+                                        </TextBlock>
+                                        <TextBlock Classes="caption"
+                                                   FontFamily="{StaticResource DataFontFamily}"
+                                                   IsVisible="{Binding !HasFill}">
+                                            <Run Text="请求 "/><Run Text="{Binding RequestedQty, StringFormat={}{0:0.########}}"/>
+                                        </TextBlock>
+                                    </Panel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- 已实现盈亏是这张表最重要的数字，单独右对齐；开仓成交没有盈亏，整格留空。
+                             表头右侧有约 33px 的排序箭头留白，数字右边距相应加大，两者才在同一条竖线上对齐。
+                             它排在手续费之前：窗口较窄时整表放不下会出现横向滚动条，被挤到屏外的应当是次要的成本列 -->
+                        <DataGridTemplateColumn Width="*" MinWidth="120">
+                            <DataGridTemplateColumn.Header>
+                                <TextBlock Text="已实现盈亏" HorizontalAlignment="Right"/>
+                            </DataGridTemplateColumn.Header>
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <TextBlock Classes="num"
+                                               Margin="12,0,45,0"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"
+                                               IsVisible="{Binding HasRealizedPnl}"
+                                               Foreground="{Binding RealizedPnl, Converter={StaticResource PnlColorConverter}}"
+                                               Text="{Binding RealizedPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- 手续费与滑点同属“成本”，上下两行并成一列，省下的宽度让整表尽量放得下 -->
+                        <DataGridTemplateColumn Header="手续费 / 滑点" Width="1.2*" MinWidth="136">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate x:DataType="models:TradeRecord">
+                                    <StackPanel Margin="12,0" VerticalAlignment="Center">
+                                        <TextBlock Classes="caption"
+                                                   FontFamily="{StaticResource DataFontFamily}"
+                                                   IsVisible="{Binding HasCommission}">
+                                            <Run Text="{Binding Commission, StringFormat={}{0:0.########}}"/><Run Text=" "/><Run Text="{Binding CommissionAsset}"/>
+                                        </TextBlock>
+                                        <TextBlock Classes="caption"
+                                                   FontFamily="{StaticResource DataFontFamily}"
+                                                   IsVisible="{Binding HasSlippage}">
+                                            <Run Text="滑点 "/><Run Text="{Binding SlippagePercent, StringFormat={}{0:F3}%}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+
+                    <!-- AI 决策推理：只在选中行下方展开，不占表格高度 -->
+                    <DataGrid.RowDetailsTemplate>
                         <DataTemplate x:DataType="models:TradeRecord">
-                            <trading:TradeRecordRowView/>
+                            <TextBlock Classes="caption"
+                                       TextWrapping="Wrap"
+                                       Margin="12,0,12,12"
+                                       IsVisible="{Binding AIReasoning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <Run Text="AI 决策推理："/><Run Text="{Binding AIReasoning}"/>
+                            </TextBlock>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    </DataGrid.RowDetailsTemplate>
+                </DataGrid>
 
                 <!-- 空态 / 失败态（含重试入口） -->
                 <controls:StateOverlayView State="{Binding OverlayState}"
@@ -164,6 +256,21 @@
                                            RetryText="重新加载"
                                            ShowLoading="False"/>
             </Panel>
+        </Border>
+
+        <!-- ===== 脚注：统计口径与范围。记录按当前交易环境隔离，且包含已取消 / 失败的订单，据实说明 ===== -->
+        <StackPanel Grid.Row="2" Spacing="{StaticResource TinySpacing}">
+            <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasPerformance}">
+                <TextBlock.Text>
+                    <MultiBinding StringFormat="{}{0} 个策略 · 平仓 {1} 笔 · 最大回撤取单个策略的最大值（不同策略的回撤发生在不同时段，不能相加）">
+                        <Binding Path="PerformanceStrategyCount"/>
+                        <Binding Path="PerformanceClosedTrades"/>
+                    </MultiBinding>
+                </TextBlock.Text>
+            </TextBlock>
+            <TextBlock Classes="caption" TextWrapping="Wrap">
+                <Run Text="当前环境最近 100 条订单记录（含已取消与失败），可按交易对筛选 · 盈亏与回撤单位 USDT · 影子对照："/><Run Text="{Binding ShadowPerformanceText}"/>
+            </TextBlock>
         </StackPanel>
-    </ScrollViewer>
+    </Grid>
 </UserControl>

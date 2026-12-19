@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Agents.Tools.Models.Crypto;
+using MarketAssistant.Applications.Market;
 using MarketAssistant.DataProviders;
 using MarketAssistant.Infrastructure.Extensions;
 using MarketAssistant.Infrastructure.Factories;
@@ -14,10 +16,12 @@ namespace MarketAssistant.Agents.Tools.Crypto;
 /// </summary>
 public sealed class CryptoSentimentTools(
     ILogger<CryptoSentimentTools> logger,
-    BinanceMarketDataService binanceService) : ISentimentTools
+    BinanceMarketDataService binanceService,
+    CryptoDerivativesAggregator derivativesAggregator) : ISentimentTools
 {
     private readonly ILogger<CryptoSentimentTools> _logger = logger;
     private readonly BinanceMarketDataService _binanceService = binanceService;
+    private readonly CryptoDerivativesAggregator _derivativesAggregator = derivativesAggregator;
 
     public async Task<FundingRateHistory> GetFundingRateAsync(string symbol, CancellationToken cancellationToken = default)
     {
@@ -224,9 +228,32 @@ public sealed class CryptoSentimentTools(
         }, cancellationToken);
     }
 
+    [Description("对比同一币种在 Binance、OKX、Hyperliquid 三个永续合约场所的当期资金费率（含同口径年化）、结算周期与未平仓合约名义价值，并给出场所间年化费率差。" +
+        "用于判断杠杆拥挤是单一场所现象还是全市场现象，以及跨场所资金费率是否分歧。" +
+        "只有一个场所有数据时不存在分歧；某场所 Status 为 Failed 表示数据未知，不能当作该场所没有合约。")]
+    public async Task<CrossVenueDerivatives> GetCrossVenueDerivativesAsync(
+        [Description("币种代码，如 BTC、ETH、SOL，不要带计价货币")] string symbol,
+        CancellationToken cancellationToken = default)
+    {
+        return await ToolExecutor.ExecuteAsync("获取跨场所衍生品数据", symbol, _logger, async _ =>
+        {
+            var result = await _derivativesAggregator.GetAsync(symbol, cancellationToken);
+
+            // 全部失败说明是网络或接口故障，不能以“没有数据”的形态交给分析师
+            if (result.Venues.All(venue => venue.Status == VenueDataStatus.Failed))
+            {
+                var reasons = string.Join("；", result.Venues.Select(venue => $"{venue.Venue}: {venue.Error}"));
+                throw new FriendlyException($"所有场所的永续合约数据均获取失败: {symbol}（{reasons}）");
+            }
+
+            return result;
+        }, cancellationToken);
+    }
+
     public IEnumerable<AIFunction> GetFunctions()
     {
         yield return AIFunctionFactory.Create(GetFundingRateAsync);
+        yield return AIFunctionFactory.Create(GetCrossVenueDerivativesAsync);
         yield return AIFunctionFactory.Create(GetGlobalLongShortRatioAsync);
         yield return AIFunctionFactory.Create(GetTopTraderAccountRatioAsync);
         yield return AIFunctionFactory.Create(GetTopTraderPositionRatioAsync);

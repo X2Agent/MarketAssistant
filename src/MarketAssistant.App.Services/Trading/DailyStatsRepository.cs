@@ -7,8 +7,8 @@ namespace MarketAssistant.Services.Trading;
 /// </summary>
 internal sealed class DailyStatsRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, environment, logger)
+    TradingEnvironment environment,
+    Microsoft.Extensions.Logging.ILogger logger) : TradingEnvironmentRepositoryBase(schema, environment, logger)
 {
     public async Task<DailyStats> GetTodayStatsAsync(CancellationToken ct = default)
     {
@@ -17,7 +17,7 @@ internal sealed class DailyStatsRepository(
         var today = DateKeys.Today();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM daily_stats WHERE environment = @environment AND date = @date";
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@date", today);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
 
@@ -68,7 +68,7 @@ internal sealed class DailyStatsRepository(
         {
             selectCmd.Transaction = tx;
             selectCmd.CommandText = "SELECT trade_count, total_pnl, total_commission, consecutive_losses FROM daily_stats WHERE environment = @environment AND date = @date";
-            selectCmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+            selectCmd.Parameters.AddWithValue("@environment", EnvironmentKey);
             selectCmd.Parameters.AddWithValue("@date", today);
             await using var reader = await selectCmd.ExecuteReaderAsync(ct);
             if (await reader.ReadAsync(ct))
@@ -98,7 +98,7 @@ internal sealed class DailyStatsRepository(
                     total_commission = @comm,
                     consecutive_losses = @losses
                 """;
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@date", today);
         cmd.Parameters.AddWithValue("@tradeCount", tradeCount);
         cmd.Parameters.AddWithValue("@pnl", ToDb(totalPnl));

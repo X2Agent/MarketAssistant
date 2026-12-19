@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services.Navigation;
 using MarketAssistant.Services.Trading;
 using MarketAssistant.Trading.Models;
@@ -21,16 +20,24 @@ public sealed class BalanceDisplayItem
     public decimal PortfolioPercent { get; init; }
 }
 
+/// <summary>
+/// 某个交易环境的账户余额详情。环境由导航参数传入（交易监控的「余额详情」入口带上自己的环境），缺省取默认环境。
+/// </summary>
 public partial class BalanceDetailPageViewModel : ViewModelBase, INavigationAware
 {
-    private readonly CryptoPortfolioService _portfolioService;
+    private readonly TradingRuntimes _runtimes;
+    private readonly TradingEnvironmentService _environmentService;
+    private TradingEnvironment _environment;
 
     public BalanceDetailPageViewModel(
-        CryptoPortfolioService portfolioService,
+        TradingRuntimes runtimes,
+        TradingEnvironmentService environmentService,
         ILogger<BalanceDetailPageViewModel> logger)
         : base(logger)
     {
-        _portfolioService = portfolioService;
+        _runtimes = runtimes;
+        _environmentService = environmentService;
+        _environment = environmentService.DefaultEnvironment;
         EmptyMessage = "暂无余额数据";
         SetRetryCommand(() => RefreshAsync());
     }
@@ -44,14 +51,19 @@ public partial class BalanceDetailPageViewModel : ViewModelBase, INavigationAwar
     [ObservableProperty] private decimal _positionPercent;
     [ObservableProperty] private bool _hasData;
 
+    /// <summary>本页展示的交易环境名称。</summary>
+    [ObservableProperty] private string _environmentText = string.Empty;
+
     public override string Title => "账户余额";
 
     public void OnNavigatedTo(object? parameter, bool isReactivation)
     {
-        if (!isReactivation)
-        {
-            _ = RefreshAsync();
-        }
+        if (isReactivation)
+            return;
+
+        _environment = parameter is TradingEnvironment environment ? environment : _environmentService.DefaultEnvironment;
+        EnvironmentText = TradingEnvironmentService.GetDisplayName(_environment);
+        _ = RefreshAsync();
     }
 
     public void OnNavigatedFrom() { }
@@ -61,7 +73,7 @@ public partial class BalanceDetailPageViewModel : ViewModelBase, INavigationAwar
     {
         await LoadAsync(async ct =>
         {
-            var summary = await _portfolioService.GetAccountBalanceSummaryAsync(ct);
+            var summary = await _runtimes.GetRuntime(_environment).Portfolio.GetAccountBalanceSummaryAsync(ct);
 
             TotalValueUSDT = summary.TotalValueUSDT;
             AvailableUSDT = CryptoPortfolioService.GetUsdtBalance(summary);

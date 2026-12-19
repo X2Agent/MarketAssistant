@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.ViewModels;
 
-public partial class HomePageViewModel : ViewModelBase, IDisposable
+public class HomePageViewModel : ViewModelBase, IDisposable
 {
     public HomeSearchViewModel Search { get; }
 

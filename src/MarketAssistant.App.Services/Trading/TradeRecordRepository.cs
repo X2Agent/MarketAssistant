@@ -11,10 +11,10 @@ namespace MarketAssistant.Services.Trading;
 /// </summary>
 internal sealed class TradeRecordRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
+    TradingEnvironment environment,
     Microsoft.Extensions.Logging.ILogger logger,
     PositionRepository positions,
-    DailyStatsRepository dailyStats) : TradingRepositoryBase(schema, environment, logger)
+    DailyStatsRepository dailyStats) : TradingEnvironmentRepositoryBase(schema, environment, logger)
 {
     private readonly PositionRepository _positions = positions;
     private readonly DailyStatsRepository _dailyStats = dailyStats;
@@ -35,7 +35,7 @@ internal sealed class TradeRecordRepository(
                  @binanceId, @aiReasoning, @createdAt, @completedAt, @slippagePercent, @realizedPnl, @reduceOnly)
             """;
         cmd.Parameters.AddWithValue("@id", record.Id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@stratId", record.StrategyId);
         cmd.Parameters.AddWithValue("@symbol", record.Symbol);
         cmd.Parameters.AddWithValue("@side", (int)record.Side);
@@ -69,7 +69,7 @@ internal sealed class TradeRecordRepository(
         {
             "environment = @environment"
         };
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
 
         if (!string.IsNullOrEmpty(symbol))
         {
@@ -104,7 +104,7 @@ internal sealed class TradeRecordRepository(
         await using var conn = await OpenConnectionAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM trade_records WHERE environment = @environment AND strategy_id = @stratId ORDER BY created_at DESC";
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@stratId", strategyId);
 
         var records = new List<TradeRecord>();
@@ -127,7 +127,7 @@ internal sealed class TradeRecordRepository(
             "environment = @environment",
             "(status = @pending OR status = @partial)"
         };
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@pending", (int)TradeRecordStatus.Pending);
         cmd.Parameters.AddWithValue("@partial", (int)TradeRecordStatus.PartiallyFilled);
 
@@ -159,7 +159,7 @@ internal sealed class TradeRecordRepository(
             lookup.Transaction = tx;
             lookup.CommandText = "SELECT * FROM trade_records WHERE id = @id AND environment = @env";
             lookup.Parameters.AddWithValue("@id", existingRecord.Id);
-            lookup.Parameters.AddWithValue("@env", CurrentEnvironmentKey);
+            lookup.Parameters.AddWithValue("@env", EnvironmentKey);
             await using var reader = await lookup.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("订单记录不存在");
             existingRecord = ReadTradeRecord(reader);
@@ -195,13 +195,13 @@ internal sealed class TradeRecordRepository(
             var fillPrice = (latestExecutedQty * latestExecutedPrice - existingRecord.ExecutedQty * existingRecord.ExecutedPrice) / deltaExecutedQty;
             if (fillPrice <= 0) throw new InvalidOperationException("缺少可结算的增量成交金额");
             var buy = existingRecord.Side == OrderSide.Buy;
-            if (!(existingRecord.ReduceOnly || (!IsFuturesMode && !buy)))
+            if (!(existingRecord.ReduceOnly || (!Environment.IsFutures && !buy)))
             {
                 await _positions.OpenPositionAsync(new Position
                 {
                     Symbol = existingRecord.Symbol,
                     Side = buy ? PositionSide.Long : PositionSide.Short,
-                    Quantity = !IsFuturesMode && latestOrder.CommissionAsset == MarketAssistant.Infrastructure.Core.CryptoSymbolConverter.ExtractBaseCurrency(existingRecord.Symbol)
+                    Quantity = !Environment.IsFutures && latestOrder.CommissionAsset == MarketAssistant.Infrastructure.Core.CryptoSymbolConverter.ExtractBaseCurrency(existingRecord.Symbol)
                         ? deltaExecutedQty - deltaCommission : deltaExecutedQty,
                     EntryPrice = fillPrice,
                     StrategyId = existingRecord.StrategyId,
@@ -259,7 +259,7 @@ internal sealed class TradeRecordRepository(
         cmd.Parameters.AddWithValue("@id", record.Id);
         cmd.Parameters.AddWithValue("@orderId", record.ExchangeOrderId);
         cmd.Parameters.AddWithValue("@slippage", ToDbNullable(record.SlippagePercent));
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@requestedQty", ToDb(record.RequestedQty));
         cmd.Parameters.AddWithValue("@executedQty", ToDb(record.ExecutedQty));
         cmd.Parameters.AddWithValue("@executedPrice", ToDb(record.ExecutedPrice));
@@ -299,7 +299,7 @@ internal sealed class TradeRecordRepository(
             Status = (TradeRecordStatus)reader.GetInt32(reader.GetOrdinal("status")),
             ExchangeOrderId = reader.GetInt64(reader.GetOrdinal("binance_order_id")),
             ReduceOnly = reader.GetBoolean(reader.GetOrdinal("reduce_only")),
-            CreatedAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_at")), CultureInfo.InvariantCulture)
+            CreatedAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_at")), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
         };
 
         var rpOrd = reader.GetOrdinal("requested_price");
@@ -312,7 +312,7 @@ internal sealed class TradeRecordRepository(
         if (!reader.IsDBNull(arOrd)) record.AIReasoning = reader.GetString(arOrd);
 
         var coOrd = reader.GetOrdinal("completed_at");
-        if (!reader.IsDBNull(coOrd)) record.CompletedAt = DateTime.Parse(reader.GetString(coOrd), CultureInfo.InvariantCulture);
+        if (!reader.IsDBNull(coOrd)) record.CompletedAt = DateTime.Parse(reader.GetString(coOrd), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
         var spOrd = reader.GetOrdinal("slippage_percent");
         if (!reader.IsDBNull(spOrd)) record.SlippagePercent = ReadDecimal(reader, spOrd);

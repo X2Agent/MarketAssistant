@@ -12,7 +12,7 @@ public interface IAssetScreenerService
     /// </summary>
     /// <param name="criteria">筛选条件对象（支持 StockCriteria、CryptoCriteria 等）</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    /// <returns>筛选结果列表</returns>
-    Task<List<ScreenerAssetInfo>> ScreenAsync(object criteria, CancellationToken cancellationToken = default);
+    /// <returns>筛选结果与数据源可提供的候选池统计</returns>
+    Task<AssetScreenerResult> ScreenAsync(object criteria, CancellationToken cancellationToken = default);
 }
 

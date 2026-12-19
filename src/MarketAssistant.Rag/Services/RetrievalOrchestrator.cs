@@ -57,20 +57,10 @@ public class RetrievalOrchestrator(
         var distinctQueries = queries.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         // 2) 批量生成查询向量，减少 HTTP 往返
-        GeneratedEmbeddings<Embedding<float>>? queryEmbeddings = null;
-        try
+        var queryEmbeddings = await embeddingGenerator.GenerateAsync(distinctQueries, cancellationToken: cancellationToken);
+        if (queryEmbeddings.Count == 0)
         {
-            queryEmbeddings = await embeddingGenerator.GenerateAsync(distinctQueries, cancellationToken: cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // 取消必须向上传播，不得当作检索失败吞掉
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "批量生成查询向量失败");
-            return [];
+            throw new InvalidOperationException("嵌入服务未返回查询向量");
         }
 
         // 指定使用TextEmbedding字段进行向量搜索（避免向量字段推断问题）
@@ -85,6 +75,7 @@ public class RetrievalOrchestrator(
         // 3) 向量检索——对每个查询在向量集合中检索，合并结果并保留向量距离与完整元数据（P1-02）
         var merged = new List<RagSearchCandidate>();
 
+        Exception? searchFailure = null;
         for (int qi = 0; qi < distinctQueries.Count; qi++)
         {
             var q = distinctQueries[qi];
@@ -92,6 +83,7 @@ public class RetrievalOrchestrator(
             // 防御校验：嵌入返回条数可能少于查询条数，越界会抛出异常
             if (qi >= queryEmbeddings.Count)
             {
+                searchFailure = new InvalidOperationException($"Query embedding missing for index {qi}");
                 _logger.LogWarning(
                     "Query embedding missing for index {Index}, query: {Query} (embeddings: {Count})",
                     qi, q, queryEmbeddings.Count);
@@ -122,13 +114,19 @@ public class RetrievalOrchestrator(
             }
             catch (Exception ex)
             {
+                searchFailure = ex;
                 _logger.LogWarning(ex, "Vector search failed for subquery: {Query}", q);
             }
         }
 
-        // 4) 如果检索为空的兜底提示。
+        // 4) 子查询有命中时允许降级；无命中时不能将故障当作正常空结果。
         if (merged.Count == 0)
         {
+            if (searchFailure is not null)
+            {
+                throw new InvalidOperationException("向量检索失败", searchFailure);
+            }
+
             return [];
         }
 

@@ -18,6 +18,9 @@ public static class AnalystDisplayNameMapper
         [AnalystNames.Sentiment] = "市场情绪分析师",
         [AnalystNames.News] = "新闻事件分析师",
         [AnalystNames.CryptoMetrics] = "项目指标分析师",
+        [AnalystNames.OnChain] = "链上分析师",
+        [AnalystNames.Prediction] = "预测市场分析师",
+        [AnalystNames.PredictionScan] = "预测市场扫描分析师",
         [AnalystNames.Coordinator] = "协调分析师",
         ["MarketAnalysisAssistant"] = "市场分析助手",
     };

@@ -27,6 +27,11 @@
     <PackageVersion Include="AngleSharp" Version="1.7.1" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
     <PackageVersion Include="System.ServiceModel.Syndication" Version="10.0.11" />
+    <!-- 交易所 SDK：只有 App.Services 的 Hyperliquid 适配器引用（EIP-712 签名与 msgpack 动作哈希不自写）。
+         固定 5.10.0：5.12.0 要求 Microsoft.Extensions.* 11.0.0，与本解决方案统一的 10.x 冲突（NU1605），
+         不为一个 SDK 升全局依赖；宿主依赖整体升到 11.x 时再换，升级前复测请求体与错误形状（docs/trading.md 第十节）。
+         SDK 默认每单附带 builder fee，适配器显式置 0。 -->
+    <PackageVersion Include="HyperLiquid.Net" Version="5.10.0" />
     <!-- ML / indicators -->
     <PackageVersion Include="Microsoft.ML.Tokenizers" Version="2.0.0" />
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.29.0" />
@@ -48,6 +53,7 @@
     <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.1" />
     <PackageVersion Include="Avalonia.Controls.WebView" Version="12.1.0" />
     <PackageVersion Include="Avalonia.Controls.DataGrid" Version="12.1.1" />
+    <PackageVersion Include="Coachlight.Avalonia" Version="12.0.4" />
     <PackageVersion Include="Markdown.Avalonia" Version="12.0.0-a3" />
     <PackageVersion Include="AdaptiveCards" Version="3.1.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />

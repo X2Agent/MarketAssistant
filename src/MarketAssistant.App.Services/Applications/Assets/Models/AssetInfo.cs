@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.DataProviders.Web3;
 
 namespace MarketAssistant.Applications.Assets.Models;
 
@@ -13,6 +13,9 @@ public class AssetInfo : INotifyPropertyChanged
     /// 资产代码
     /// </summary>
     public string Code { get; set; } = string.Empty;
+
+    /// <summary>界面展示用的代码：链上代币缩写为 <c>0x6982…1933</c>，其余原样。</summary>
+    public string DisplayCode => CryptoAssetRef.ToDisplayCode(Code);
 
     /// <summary>
     /// 资产名称

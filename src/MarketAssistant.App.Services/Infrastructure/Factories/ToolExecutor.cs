@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using MarketAssistant.Infrastructure.Core;
 using Microsoft.Extensions.Logging;
 
@@ -17,19 +18,25 @@ public static class ToolExecutor
         string assetSymbol,
         ILogger logger,
         Func<CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? evidenceSource = null,
+        [CallerMemberName] string toolName = "")
     {
         var sw = Stopwatch.StartNew();
+        var succeeded = false;
+        var canceled = false;
         logger.LogInformation("开始{Operation}: {Symbol}", operationName, assetSymbol);
 
         try
         {
             var result = await action(cancellationToken);
+            succeeded = true;
             logger.LogInformation("完成{Operation}: {Symbol}, 耗时 {Elapsed}ms", operationName, assetSymbol, sw.ElapsedMilliseconds);
             return result;
         }
         catch (OperationCanceledException)
         {
+            canceled = true;
             throw;
         }
         catch (FriendlyException)
@@ -40,6 +47,11 @@ public static class ToolExecutor
         {
             logger.LogError(ex, "{Operation}失败: {Symbol}", operationName, assetSymbol);
             throw new FriendlyException($"{operationName}失败: {ex.Message}", ex);
+        }
+        finally
+        {
+            if (!canceled)
+                AnalysisToolEvidenceScope.Record(toolName, evidenceSource, succeeded);
         }
     }
 }

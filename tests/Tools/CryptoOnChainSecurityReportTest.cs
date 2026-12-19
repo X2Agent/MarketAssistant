@@ -123,6 +123,90 @@ public class CryptoOnChainSecurityReportTest
         Assert.AreEqual(expected, MapEvm(json).IsOwnershipRenounced);
     }
 
+    [TestMethod]
+    public void Evm_Holders_ExcludeBurnAddressAndSplitContractFromWallet()
+    {
+        var report = MapEvm("""
+            {"holder_count":"582145","creator_percent":"0.02","owner_percent":"0",
+             "holders":[
+               {"address":"0x000000000000000000000000000000000000dEaD","is_contract":0,"percent":"0.300000","is_locked":1},
+               {"address":"0xpool","is_contract":1,"percent":"0.100000","is_locked":0},
+               {"address":"0xwhale","is_contract":0,"percent":"0.119239221661163018","is_locked":0},
+               {"address":"0xother","is_contract":0,"percent":"0.060000","is_locked":0}]}
+            """);
+
+        // 销毁地址的 30% 不是流通筹码，不计入集中度
+        Assert.AreEqual(27.92m, decimal.Round(report.Top10HolderPercent!.Value, 2));
+        Assert.AreEqual(10m, report.Top10ContractHolderPercent);
+        Assert.AreEqual(11.92m, decimal.Round(report.LargestWalletHolderPercent!.Value, 2));
+        Assert.AreEqual(2m, report.CreatorHolderPercent);
+        Assert.AreEqual(0m, report.OwnerHolderPercent);
+    }
+
+    [TestMethod]
+    public void Evm_AllCirculatingHoldersAreContracts_LargestWalletIsZeroNotError()
+    {
+        var report = MapEvm("""
+            {"holder_count":"582145",
+             "holders":[
+               {"address":"0x000000000000000000000000000000000000dEaD","is_contract":0,"percent":"0.100000","is_locked":1},
+               {"address":"0xpool","is_contract":1,"percent":"0.600000","is_locked":0},
+               {"address":"0xvault","is_contract":1,"percent":"0.300000","is_locked":0}]}
+            """);
+
+        // 排除销毁地址后全是合约（LP 占满前十的常见形态）：钱包过滤结果为空，
+        // 最大钱包占比是事实上的 0（不是未知 null），且不得因空序列取 Max 抛异常
+        Assert.AreEqual(90m, report.Top10HolderPercent);
+        Assert.AreEqual(90m, report.Top10ContractHolderPercent);
+        Assert.AreEqual(0m, report.LargestWalletHolderPercent!.Value);
+    }
+
+    [TestMethod]
+    public void Evm_LpHolders_SeparateLockedFromWalletHeldFromContractHeld()
+    {
+        var report = MapEvm("""
+            {"lp_holders":[
+               {"address":"0xlocker","is_contract":1,"percent":"0.600000","is_locked":1},
+               {"address":"0x000000000000000000000000000000000000dead","is_contract":0,"percent":"0.100000","is_locked":1},
+               {"address":"0xdeployer","is_contract":0,"percent":"0.250000","is_locked":0},
+               {"address":"0xcontractheld","is_contract":1,"percent":"0.050000","is_locked":0}]}
+            """);
+
+        // 锁仓合约与销毁地址都算已锁仓；个人钱包未锁仓的部分是可撤池份额；合约自持的 5% 两类都不计
+        Assert.AreEqual(70m, report.LiquidityLockedPercent);
+        Assert.AreEqual(25m, report.LiquidityWalletHeldPercent);
+    }
+
+    [TestMethod]
+    public void Evm_MissingOrBurnOnlyHolderLists_AreUnknownNotZero()
+    {
+        var missing = MapEvm("{}");
+        Assert.IsNull(missing.Top10HolderPercent);
+        Assert.IsNull(missing.LargestWalletHolderPercent);
+        Assert.IsNull(missing.LiquidityLockedPercent);
+        Assert.IsNull(missing.LiquidityWalletHeldPercent);
+        Assert.IsNull(missing.CreatorHolderPercent);
+
+        var burnOnly = MapEvm("""{"holders":[{"address":"0x0000000000000000000000000000000000000000","is_contract":0,"percent":"1","is_locked":0}]}""");
+        Assert.IsNull(burnOnly.Top10HolderPercent);
+    }
+
+    [TestMethod]
+    public void Evm_HolderConcentration_DoesNotChangeRiskLevel()
+    {
+        var report = MapEvm("""
+            {"is_open_source":"1","holder_count":"100000",
+             "holders":[{"address":"0xwhale","is_contract":0,"percent":"0.9","is_locked":0}],
+             "lp_holders":[{"address":"0xdeployer","is_contract":0,"percent":"1","is_locked":0}]}
+            """);
+
+        // 集中度与撤池占比只作为数据呈现给分析师判断，不进入风险项计数，避免改变既有 danger/告警的触发条件
+        Assert.AreEqual("safe", report.RiskLevel);
+        Assert.IsEmpty(report.RiskReasons);
+        Assert.AreEqual(90m, report.Top10HolderPercent);
+        Assert.AreEqual(100m, report.LiquidityWalletHeldPercent);
+    }
+
     #endregion
 
     #region Solana

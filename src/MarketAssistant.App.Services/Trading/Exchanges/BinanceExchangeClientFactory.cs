@@ -1,5 +1,6 @@
 using MarketAssistant.Applications.Crypto;
-using MarketAssistant.Services.Trading;
+using MarketAssistant.DataProviders;
+using MarketAssistant.Services.Trading.Exchanges.PriceFeeds;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -13,11 +14,34 @@ namespace MarketAssistant.Services.Trading.Exchanges;
 public sealed class BinanceExchangeClientFactory(
     ITradingCredentialStore credentialStore,
     IHttpClientFactory httpClientFactory,
-    ILoggerFactory loggerFactory) : IExchangeClientFactory
+    ILoggerFactory loggerFactory,
+    BinanceWebSocketService webSocketService) : IExchangeClientFactory
 {
     private readonly ITradingCredentialStore _credentialStore = credentialStore;
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
     private readonly ILoggerFactory _loggerFactory = loggerFactory;
+
+    public TradingVenue Venue => TradingVenue.Binance;
+
+    public IReadOnlyCollection<TradingMode> SupportedModes { get; } =
+        [TradingMode.LiveSpot, TradingMode.LiveFutures, TradingMode.FuturesTestnet, TradingMode.SpotDemo];
+
+    /// <summary>四个环境共用应用里那一条币安行情连接，各自带环境前缀的订阅方标识。</summary>
+    public IVenuePriceFeed CreatePriceFeed(TradingMode tradingMode) => SupportedModes.Contains(tradingMode)
+        ? new BinanceVenuePriceFeed(new TradingEnvironment(Venue, tradingMode), webSocketService)
+        : throw new ArgumentOutOfRangeException(nameof(tradingMode), tradingMode, "不支持的交易模式");
+
+    public bool IsConfigured(TradingMode tradingMode) => _credentialStore.IsConfigured(Venue, tradingMode);
+
+    /// <summary>只有现货环境有用户数据流（成交回报推送）；合约环境靠周期轮询对账。</summary>
+    public IOrderUpdateStream? CreateOrderUpdateStream(TradingMode tradingMode) =>
+        tradingMode is TradingMode.LiveSpot or TradingMode.SpotDemo
+            ? new BinanceUserDataStreamService(
+                _httpClientFactory,
+                _credentialStore,
+                new TradingEnvironment(Venue, tradingMode),
+                _loggerFactory.CreateLogger<BinanceUserDataStreamService>())
+            : null;
 
     /// <summary>构建指定交易模式的 Binance 客户端。</summary>
     public IExchangeClient Create(TradingMode tradingMode) => tradingMode switch

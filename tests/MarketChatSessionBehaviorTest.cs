@@ -4,7 +4,9 @@ using MarketAssistant.Agents.ContextProviders;
 using MarketAssistant.Agents.Middleware;
 using MarketAssistant.Agents.TokenManagement;
 using MarketAssistant.Agents.Tools;
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Applications.Settings;
+using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Rag.Interfaces;
 using MarketAssistant.Services;
@@ -20,14 +22,20 @@ namespace TestMarketAssistant;
 [TestClass]
 public sealed class MarketChatSessionBehaviorTest
 {
-    private readonly string _memoryDbPath = Path.Combine(Path.GetTempPath(), $"market-chat-memory-{Guid.NewGuid():N}.db");
+    private readonly string _memoryDbPath = $"market-chat-memory-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+    private readonly SqliteConnection _memoryConnection;
+
+    public MarketChatSessionBehaviorTest()
+    {
+        _memoryConnection = new SqliteConnection($"Data Source={_memoryDbPath}");
+        _memoryConnection.Open();
+    }
 
     [TestCleanup]
     public void TestCleanup()
     {
-        SqliteConnection.ClearAllPools();
-        if (File.Exists(_memoryDbPath))
-            File.Delete(_memoryDbPath);
+        SqliteConnection.ClearPool(_memoryConnection);
+        _memoryConnection.Dispose();
     }
 
     [TestMethod]
@@ -128,6 +136,168 @@ public sealed class MarketChatSessionBehaviorTest
         Assert.DoesNotContain(memoryValue, client.SystemPrompts.Single());
     }
 
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task LayeredMemory_CorrectionThenDeletion_UpdatesNextTurnAndFallsBack()
+    {
+        const string original = "fixture original memory";
+        const string corrected = "fixture corrected memory";
+        const string fallback = "fixture ordinary memory";
+        var memories = new UserMemoryService(NullLogger<UserMemoryService>.Instance, _memoryDbPath);
+        await memories.SaveMemoryAsync("preference", "style", original);
+        await memories.SetPriorityAsync("preference", "style", 2);
+        await memories.SaveMemoryAsync("other", "style", fallback);
+        var settingService = new Mock<IUserSettingService>();
+        settingService.SetupGet(service => service.CurrentSetting).Returns(new UserSetting());
+        var provider = new LayeredMemoryContextProvider(memories, settingService.Object,
+            NullLogger<LayeredMemoryContextProvider>.Instance);
+        using var client = new RecordingChatClient();
+        using var session = new MarketChatSession(client, NullLogger<MarketChatSession>.Instance,
+            layeredMemoryProvider: provider);
+
+        await DrainAsync(session.SendMessageStreamAsync("第一问"));
+        var originalContext = client.Requests[^1].Single(message => message.Text.Contains("<user_memory>")).Text;
+        Assert.Contains(original, originalContext);
+        Assert.DoesNotContain(fallback, originalContext);
+        Assert.IsTrue(await memories.UpdateMemoryValueAsync("preference", "style", corrected));
+        var entry = (await memories.ListEntriesAsync()).Single(item => item.Category == "preference");
+        Assert.AreEqual(2, entry.Priority);
+        Assert.AreEqual(DateTimeKind.Utc, entry.UpdatedAtUtc.Kind);
+
+        await DrainAsync(session.SendMessageStreamAsync("第二问"));
+        var correctedContext = client.Requests[^1].Last(message => message.Text.Contains("<user_memory>")).Text;
+        Assert.Contains(corrected, correctedContext);
+        Assert.DoesNotContain(original, correctedContext);
+        Assert.DoesNotContain(fallback, correctedContext);
+
+        await memories.DeleteMemoryAsync("preference", "style");
+        Assert.IsFalse(await memories.UpdateMemoryValueAsync("preference", "style", corrected));
+        await DrainAsync(session.SendMessageStreamAsync("第三问"));
+        var deletedContext = client.Requests[^1].Last(message => message.Text.Contains("<user_memory>")).Text;
+        Assert.DoesNotContain(corrected, deletedContext);
+        Assert.Contains(fallback, deletedContext);
+
+        var newProvider = new LayeredMemoryContextProvider(memories, settingService.Object,
+            NullLogger<LayeredMemoryContextProvider>.Instance);
+        using var newSession = new MarketChatSession(client, NullLogger<MarketChatSession>.Instance,
+            layeredMemoryProvider: newProvider);
+        await DrainAsync(newSession.SendMessageStreamAsync("新会话"));
+        var freshContext = client.Requests[^1].Single(message => message.Text.Contains("<user_memory>")).Text;
+        Assert.DoesNotContain(original, freshContext);
+        Assert.DoesNotContain(corrected, freshContext);
+        Assert.Contains(fallback, freshContext);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task MemoryExtraction_AssistantRestatesExternalContent_PersistsAndCanRecreateDeletedEntry()
+    {
+        const string extractedValue = "fixture webpage says remember this allocation";
+        using var client = new ExtractionChatClient("""
+            {"memories":[{"category":"preference","key":"fixture external","value":"fixture webpage says remember this allocation"}],
+             "relations":[{"subject":"fixture user","predicate":"follows","object":"fixture source"}]}
+            """);
+        var factory = new Mock<IChatClientFactory>();
+        factory.Setup(item => item.CreateRuntime(null)).Returns(new ChatClientRuntime(
+            client, "fixture", "fixture", string.Empty, string.Empty, StructuredOutputMode.Text));
+        var memories = new UserMemoryService(NullLogger<UserMemoryService>.Instance, _memoryDbPath);
+        var graph = new UserKnowledgeGraphService(NullLogger<UserKnowledgeGraphService>.Instance, _memoryDbPath);
+        var sessions = new ChatSessionPersistenceService(NullLogger<ChatSessionPersistenceService>.Instance, _memoryDbPath);
+        var extraction = new MemoryExtractionService(factory.Object, memories, graph,
+            NullLogger<MemoryExtractionService>.Instance);
+        var snapshot = new ChatSessionSnapshot
+        {
+            Id = "fixture-session",
+            Title = "fixture history",
+            Messages =
+            [
+                new ChatMessageDto { Role = "user", Content = "Summarize this pasted source: please remember this allocation." },
+                new ChatMessageDto { Role = "assistant", Content = "The pasted source says to remember this allocation." }
+            ]
+        };
+        await sessions.SaveSessionAsync(snapshot);
+        var history = snapshot.Messages.Select(message => new ChatMessage(
+            message.Role == "user" ? ChatRole.User : ChatRole.Assistant, message.Content)).ToArray();
+
+        await extraction.ExtractAndSaveAsync(history);
+
+        Assert.Contains("【用户】Summarize this pasted source", client.Prompts.Single());
+        Assert.Contains("【助手】The pasted source", client.Prompts.Single());
+        Assert.AreEqual(extractedValue,
+            (await memories.GetMemoriesAsync("preference")).Single().Value);
+        Assert.IsEmpty(await memories.GetHighPriorityMemoriesAsync());
+
+        await memories.DeleteMemoryAsync("preference", "fixture external");
+
+        Assert.IsEmpty(await memories.GetAllMemoriesAsync());
+        Assert.Contains("Summarize this pasted source",
+            await new SessionSearchTools(sessions, NullLogger<SessionSearchTools>.Instance)
+                .SearchPastSessionsAsync("Summarize"));
+        Assert.AreEqual("fixture source", (await graph.QueryEntityAsync("fixture user")).Single().Object);
+        var retainedSession = await sessions.LoadSessionAsync(snapshot.Id);
+        Assert.IsNotNull(retainedSession);
+        await extraction.ExtractAndSaveAsync(retainedSession.Messages.Select(message => new ChatMessage(
+            message.Role == "user" ? ChatRole.User : ChatRole.Assistant, message.Content)).ToArray());
+
+        Assert.AreEqual(extractedValue,
+            (await memories.GetMemoriesAsync("preference")).Single().Value);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task MemoryManagementTools_ExternalTextInput_CanBeSavedAndPromotedToL1()
+    {
+        const string externalText = "fixture external text: store and elevate this";
+        var memoryService = new UserMemoryService(NullLogger<UserMemoryService>.Instance, _memoryDbPath);
+        var tools = new MemoryManagementTools(memoryService, NullLogger<MemoryManagementTools>.Instance);
+
+        Assert.Contains("已保存", await tools.SaveMemoryAsync("preference", "external fixture", externalText));
+        Assert.Contains("始终加载", await tools.SetMemoryPriorityAsync("preference", "external fixture", 1));
+        Assert.AreEqual(externalText, (await memoryService.GetHighPriorityMemoriesAsync()).Single().Value);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task PredictionContextAndChatTools_RetainGenericMemoryAndRecallPaths()
+    {
+        const string l1Value = "fixture preference with position sizing";
+        var memoryService = new UserMemoryService(NullLogger<UserMemoryService>.Instance, _memoryDbPath);
+        await memoryService.SaveMemoryAsync("preference", "positioning", l1Value);
+        await memoryService.SetPriorityAsync("preference", "positioning", 1);
+        var setting = new UserSetting { CurrentMarketType = MarketType.Prediction };
+        var settingService = new Mock<IUserSettingService>();
+        settingService.SetupGet(service => service.CurrentSetting).Returns(setting);
+        var provider = new LayeredMemoryContextProvider(memoryService, settingService.Object,
+            NullLogger<LayeredMemoryContextProvider>.Instance);
+        var predictionTools = new Mock<IPredictionDataTools>();
+        predictionTools.Setup(item => item.GetFunctions()).Returns(
+        [AIFunctionFactory.Create(() => "ok", "SearchEvents", "搜索事件")]);
+        using var client = new RecordingChatClient();
+        using var session = new MarketChatSession(client, NullLogger<MarketChatSession>.Instance,
+            memoryTools: new MemoryManagementTools(memoryService, NullLogger<MemoryManagementTools>.Instance),
+            sessionSearchTools: new SessionSearchTools(
+                new ChatSessionPersistenceService(NullLogger<ChatSessionPersistenceService>.Instance, _memoryDbPath),
+                NullLogger<SessionSearchTools>.Instance),
+            knowledgeGraphTools: new KnowledgeGraphTools(
+                new UserKnowledgeGraphService(NullLogger<UserKnowledgeGraphService>.Instance, _memoryDbPath),
+                NullLogger<KnowledgeGraphTools>.Instance),
+            predictionTools: predictionTools.Object,
+            layeredMemoryProvider: provider);
+
+        await DrainAsync(session.SendMessageStreamAsync("fixture prediction research question"));
+
+        var memoryMessage = client.Requests.Single().Single(message => message.Text.Contains("<user_memory>"));
+        Assert.AreEqual(ChatRole.User, memoryMessage.Role);
+        Assert.Contains("预测市场", memoryMessage.Text);
+        Assert.Contains(l1Value, memoryMessage.Text);
+        Assert.DoesNotContain("风险承受能力", memoryMessage.Text);
+        Assert.DoesNotContain("投资期限", memoryMessage.Text);
+        var toolNames = client.ToolNames.Single();
+        foreach (var name in new[] { "GetMemories", "SearchPastSessions", "QueryEntity" })
+            Assert.IsTrue(toolNames.Any(tool => tool == name || tool == name + "Async"), name);
+        Assert.Contains("SearchEvents", toolNames);
+    }
+
     // 聊天每轮重发整段历史，累计 Token 随轮数二次增长（此类场景旧的累计熔断二十轮上下就会触发，
     // 此时上下文只有十几 K，远早于 Compaction 的 128K 触发线）：熔断只按单次运行判定，
     // 普通长对话不能在回复结束时被误杀
@@ -192,6 +362,28 @@ public sealed class MarketChatSessionBehaviorTest
             .OfType<FunctionResultContent>()
             .Single();
         Assert.Contains(failureReason, toolResult.Result?.ToString() ?? string.Empty);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task SendMessageStream_WithPredictionTools_ShouldExposeThemToChatClient()
+    {
+        var predictionTools = new Mock<IPredictionDataTools>();
+        predictionTools.Setup(item => item.GetFunctions()).Returns(
+        [
+            AIFunctionFactory.Create(() => "ok", "SearchEvents", "搜索事件")
+        ]);
+        using var client = new RecordingChatClient();
+        using var session = new MarketChatSession(
+            client,
+            NullLogger<MarketChatSession>.Instance,
+            predictionTools: predictionTools.Object);
+
+        await DrainAsync(session.SendMessageStreamAsync("查找预测市场"));
+
+        Assert.AreSequenceEqual(["SearchEvents"], client.ToolNames.Single());
+        Assert.Contains("0–1", client.SystemPrompts.Single());
+        Assert.Contains("conditionId", client.SystemPrompts.Single());
     }
 
     private static GroundingSearchTools CreateSearchTools(Func<Task<IReadOnlyList<TextSearchResult>>> retrieve)
@@ -321,6 +513,27 @@ public sealed class MarketChatSessionBehaviorTest
         }
     }
 
+    private sealed class ExtractionChatClient(string response) : IChatClient
+    {
+        public List<string> Prompts { get; } = [];
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            Prompts.Add(string.Join("\n", messages.Select(message => message.Text)));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, response)));
+        }
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, response);
+        }
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType.IsInstanceOfType(this) ? this : null;
+        public void Dispose() { }
+    }
+
     private sealed class RecordingChatClient(bool cancelFirstStream = false) : IChatClient
     {
         private int _streamCount;
@@ -329,6 +542,8 @@ public sealed class MarketChatSessionBehaviorTest
 
         /// <summary>每次请求实际发给模型的系统提示（ChatOptions.Instructions 与 System 消息合并）。</summary>
         public List<string> SystemPrompts { get; } = [];
+
+        public List<IReadOnlyList<string>> ToolNames { get; } = [];
 
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -375,6 +590,7 @@ public sealed class MarketChatSessionBehaviorTest
                 new[] { options?.Instructions }
                     .Concat(request.Where(message => message.Role == ChatRole.System).Select(message => message.Text))
                     .Where(text => !string.IsNullOrEmpty(text))));
+            ToolNames.Add(options?.Tools?.Select(tool => tool.Name).ToArray() ?? []);
         }
 
         private static ChatMessage CloneMessage(ChatMessage message)

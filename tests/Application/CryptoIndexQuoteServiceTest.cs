@@ -9,6 +9,7 @@ using Moq;
 namespace TestMarketAssistant.Application;
 
 [TestClass]
+[DoNotParallelize] // CoinGecko 客户端的限流器是进程级静态的，与其他用到它的测试串行运行以免互相排队超限
 public sealed class CryptoIndexQuoteServiceTest
 {
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

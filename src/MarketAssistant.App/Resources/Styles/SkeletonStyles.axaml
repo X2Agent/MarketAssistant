@@ -50,10 +50,8 @@
          用法：<Border Classes="skeleton skeleton-line-body-sm" Width="180"/>
          一个 21px 的灰条替代一行 14px 正文，宽度按真实文本的视觉宽度给；
          多行文本就放多个灰条，行间不加 Spacing（行高已含行距）。
-
-         旧的 skeleton-text / skeleton-title / skeleton-row / skeleton-card /
-         skeleton-panel 已随"结构克隆"改造全部下线：靠 MinHeight 猜高度的写法
-         与真实内容永远对不上，保留只会诱使后来者继续用它。 -->
+         不要用 MinHeight 猜高度：真实内容高度由"内边距 + 行高 + 间距"决定，
+         猜出来的值永远对不上，数据到达时整块会塌陷或撑开。 -->
     <Style Selector="Border.skeleton-line-caption">
         <Setter Property="Height" Value="{StaticResource CaptionLineHeight}"/>
         <Setter Property="MinWidth" Value="32"/>

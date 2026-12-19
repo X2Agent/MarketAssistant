@@ -9,9 +9,9 @@
              x:Class="MarketAssistant.Views.Pages.PortfolioPageView"
              x:DataType="vm:PortfolioPageViewModel">
 
-    <!-- 资产总览页：顶部是总额与基准币种，随后是汇率提示、品类占比、来源状态、持仓明细与未估值资产，
-         最后是监控地址的录入表单；资产只来自交易所账户与链上地址，没有手工录入。
-         汇率缺失时不把不同币种合并成一个数，只分币种显示小计。
+    <!-- 资产总览页：顶部是总额与基准币种，随后是汇率提示、品类占比、来源状态、持仓明细与未估值资产；
+         监控地址的添加与删除在「监控地址」二级页，资产只来自交易所账户与链上地址，没有手工录入。
+         持仓一律按美元计价；基准为人民币而汇率缺失时，总额显示“—”，只显示美元资产合计。
          作为交易台的页签嵌入，外边距由交易台（TradingDeskPageView）统一提供，本页不再自带 PagePadding。 -->
     <UserControl.Styles>
         <!-- 行写在 DataTemplate 里：模板内本地的 {DynamicResource} 值会被类样式盖掉，加粗的名称用具名类表达 -->
@@ -31,7 +31,7 @@
                         <TextBlock Classes="card-title" Text="资产总览"/>
                         <TextBlock Classes="caption"
                                    TextWrapping="Wrap"
-                                   Text="把交易所账户与链上地址里的资产合到一处估值，资产只来自这两类来源，不支持手工录入。链上地址只读取公开余额；交易所账户只在实盘模式且已配置 API 密钥时读取，虚拟资金账户不计入净值；无法估值的资产单独列出，不计入总额，也不会用猜测的价格补上。估值仅供参考，不构成投资建议。"/>
+                                   Text="把交易所账户与链上地址里的资产合到一处估值，资产只来自这两类来源，不支持手工录入。链上地址只读取公开余额，在「监控地址」里添加与删除；交易所账户只在实盘模式且已配置凭证时读取（币安 / OKX 的 API 密钥与 Hyperliquid 的 Agent 钱包都在页签栏右上角的「交易所接入」里配置），虚拟资金账户不计入净值；无法估值的资产单独列出，不计入总额，也不会用猜测的价格补上。估值仅供参考，不构成投资建议。"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"
@@ -49,28 +49,12 @@
                                 Command="{Binding SelectBaseCurrencyCommand}"
                                 CommandParameter="{x:Static portfolio:PortfolioCurrency.Usd}"/>
                         <Button Classes="btn-secondary"
+                                Content="监控地址"
+                                Command="{Binding OpenWatchAddressesCommand}"
+                                ToolTip.Tip="添加或删除只读监控地址"/>
+                        <Button Classes="btn-secondary"
                                 Content="刷新"
                                 Command="{Binding RefreshCommand}"/>
-                    </StackPanel>
-                </Grid>
-
-                <!-- ===== 风险体检开关：后台体检的规则与告警去向写在说明里 ===== -->
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
-                    <TextBlock Grid.Column="0"
-                               Classes="caption"
-                               TextWrapping="Wrap"
-                               VerticalAlignment="Center"
-                               Text="风险体检：每 15 分钟检查一次持仓集中度、持有的稳定币是否脱锚、EVM 监控地址的危险授权，以及币安实盘 API Key 是否开启了提现权限或没有 IP 白名单；发现问题经告警中心提醒。只读取你已配置的来源，没有来源时不发请求。"/>
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                Spacing="{StaticResource SmallSpacing}"
-                                VerticalAlignment="Center">
-                        <TextBlock Classes="caption" Text="风险体检" VerticalAlignment="Center"/>
-                        <ToggleSwitch Width="48"
-                                      VerticalAlignment="Center"
-                                      IsChecked="{Binding RiskEnabled, Mode=OneWay}"
-                                      Command="{Binding ToggleRiskCommand}"
-                                      ToolTip.Tip="关闭后后台不再做风险体检，也不再发出相关请求"/>
                     </StackPanel>
                 </Grid>
 
@@ -79,7 +63,16 @@
                                        Message="{Binding FxErrorText}"/>
                 <controls:StatusBanner Severity="Info"
                                        IsVisible="{Binding ShowEmptyGuide}"
-                                       Message="还没有可统计的资产：在页面下方添加链上监控地址；交易所账户需要在实盘模式下配置 API 密钥后才会读取。"/>
+                                       Message="还没有可统计的资产：添加链上监控地址，或在实盘模式下接入交易所（币安 / OKX 的 API 密钥、Hyperliquid 的 Agent 钱包）后才会读取。">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                        <Button Classes="btn-secondary btn-sm"
+                                Content="添加监控地址"
+                                Command="{Binding OpenWatchAddressesCommand}"/>
+                        <Button Classes="btn-secondary btn-sm"
+                                Content="交易所接入"
+                                Command="{Binding OpenExchangeConnectionCommand}"/>
+                    </StackPanel>
+                </controls:StatusBanner>
 
                 <!-- ===== 总额 ===== -->
                 <controls:CardView Header="总资产">
@@ -126,7 +119,7 @@
                                         CornerRadius="{StaticResource CardCornerRadius}"
                                         Padding="{StaticResource DefaultPadding}"
                                         Margin="{StaticResource SmallBottomMargin}">
-                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,32"
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto"
                                           ColumnSpacing="{StaticResource DefaultSpacing}">
                                         <controls:StatusTag Grid.Column="0"
                                                             Text="{Binding KindText}"
@@ -152,17 +145,6 @@
                                                             Classes.success="{Binding IsOk}"
                                                             Classes.danger="{Binding IsFailed}"
                                                             VerticalAlignment="Center"/>
-                                        <Button Grid.Column="4"
-                                                Classes="btn-icon-sm"
-                                                Command="{Binding $parent[UserControl].((vm:PortfolioPageViewModel)DataContext).RemoveWatchAddressCommand}"
-                                                CommandParameter="{Binding}"
-                                                IsVisible="{Binding CanRemove}"
-                                                VerticalAlignment="Center"
-                                                ToolTip.Tip="删除这个监控地址">
-                                            <PathIcon Data="{StaticResource TrashIcon}"
-                                                      Width="{StaticResource TinyIconSize}"
-                                                      Height="{StaticResource TinyIconSize}"/>
-                                        </Button>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -170,12 +152,12 @@
                     </ItemsControl>
                 </controls:CardView>
 
-                <!-- ===== 持仓明细：按折算后的市值从大到小；汇率缺失时按币种分组 ===== -->
+                <!-- ===== 持仓明细：按美元市值从大到小 ===== -->
                 <controls:CardView Header="持仓明细" IsVisible="{Binding HasHoldings}">
                     <StackPanel Spacing="{StaticResource SmallSpacing}">
                         <Grid ColumnDefinitions="2*,1.6*,1.2*,1.3*,1.6*,0.8*"
                               ColumnSpacing="{StaticResource DefaultSpacing}"
-                              Margin="12,0">
+                              Margin="{StaticResource DefaultHorizontalMargin}">
                             <TextBlock Grid.Column="0" Classes="caption" Text="资产"/>
                             <TextBlock Grid.Column="1" Classes="caption" Text="来源"/>
                             <TextBlock Grid.Column="2" Classes="caption" HorizontalAlignment="Right" Text="数量"/>
@@ -296,55 +278,6 @@
                     </StackPanel>
                 </controls:CardView>
 
-                <!-- ===== 录入：监控地址（只读，不接触私钥） ===== -->
-                <controls:CardView Header="添加监控地址">
-                    <StackPanel Spacing="{StaticResource DefaultSpacing}">
-                        <TextBlock Classes="caption"
-                                   TextWrapping="Wrap"
-                                   Text="只读：只查询地址的公开余额，不需要也不会保存任何私钥或助记词。查询经公共节点完成，节点方能看到你的 IP 与被查询的地址；开启风险体检后，EVM 地址还会向 GoPlus 查询授权审计，GoPlus 同样能看到该地址。EVM 地址只统计原生币、主流稳定币，以及你自选的链上代币——要在某个地址下看到某个代币，请先把它加入自选；Solana 与比特币地址读取全部余额。"/>
-                        <Grid ColumnDefinitions="*,3*,1.5*" ColumnSpacing="{StaticResource GridGutter}">
-                            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="链" Classes="form-label"/>
-                                <ComboBox ItemsSource="{Binding ChainOptions}"
-                                          SelectedItem="{Binding SelectedChain}"
-                                          MaxDropDownHeight="{StaticResource DropDownMaxHeight}"
-                                          MinHeight="{StaticResource InputHeight}"
-                                          HorizontalAlignment="Stretch">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:ChainOption">
-                                            <TextBlock Text="{Binding Name}"/>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="钱包地址" Classes="form-label"/>
-                                <TextBox Text="{Binding WatchAddress}"
-                                         PlaceholderText="EVM 的 0x 地址、Solana 地址或比特币地址"
-                                         MinHeight="{StaticResource InputHeight}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="标签（可不填）" Classes="form-label"/>
-                                <TextBox Text="{Binding WatchLabel}"
-                                         PlaceholderText="如 冷钱包"
-                                         MinHeight="{StaticResource InputHeight}"/>
-                            </StackPanel>
-                        </Grid>
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
-                            <TextBlock Grid.Column="0"
-                                       Classes="form-error"
-                                       TextWrapping="Wrap"
-                                       VerticalAlignment="Center"
-                                       Text="{Binding WatchError}"
-                                       IsVisible="{Binding WatchError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                            <Button Grid.Column="1"
-                                    Classes="btn-secondary"
-                                    Content="添加地址"
-                                    Command="{Binding AddWatchAddressCommand}"
-                                    MinWidth="{StaticResource MediumButtonMinWidth}"/>
-                        </Grid>
-                    </StackPanel>
-                </controls:CardView>
             </StackPanel>
         </ScrollViewer>
 

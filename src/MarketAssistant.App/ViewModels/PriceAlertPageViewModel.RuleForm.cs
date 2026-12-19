@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MarketAssistant.Applications.AlertCenter;
@@ -78,6 +79,45 @@ public partial class PriceAlertPageViewModel
     /// </summary>
     [ObservableProperty]
     private bool _isAdvancedOptionsExpanded;
+
+    /// <summary>创建/编辑表单是否展开。默认由规则数量决定（无规则展开引导、有规则收起让列表回首屏），用户手动切换后不再自动改。</summary>
+    [ObservableProperty]
+    private bool _isCreateFormExpanded;
+
+    private bool _createFormUserToggled;
+
+    /// <summary>正在编辑的规则 ID；null 表示新建模式。</summary>
+    [ObservableProperty]
+    private string? _editingRuleId;
+
+    /// <summary>当前是否为编辑模式。</summary>
+    public bool IsEditing => EditingRuleId != null;
+
+    /// <summary>提交按钮文案随新建/编辑模式切换。</summary>
+    public string SubmitButtonText => IsEditing ? "保存修改" : "创建告警";
+
+    /// <summary>表单标题随新建/编辑模式切换。</summary>
+    public string FormTitleText => IsEditing ? "编辑告警规则" : "创建告警规则";
+
+    /// <summary>页头折叠按钮文案随表单展开状态切换。</summary>
+    public string CreateFormToggleText => IsCreateFormExpanded ? "收起表单" : "新建规则";
+
+    partial void OnIsCreateFormExpandedChanged(bool value) => OnPropertyChanged(nameof(CreateFormToggleText));
+
+    partial void OnEditingRuleIdChanged(string? value)
+    {
+        OnPropertyChanged(nameof(IsEditing));
+        OnPropertyChanged(nameof(SubmitButtonText));
+        OnPropertyChanged(nameof(FormTitleText));
+    }
+
+    /// <summary>页头主按钮：展开/收起创建表单。</summary>
+    [RelayCommand]
+    private void ToggleCreateForm()
+    {
+        _createFormUserToggled = true;
+        IsCreateFormExpanded = !IsCreateFormExpanded;
+    }
 
     /// <summary>
     /// 新规则 - 去抖确认：条件需连续满足的行情 tick 数，0 表示立即触发。
@@ -224,22 +264,95 @@ public partial class PriceAlertPageViewModel
                 Enabled = true
             };
 
-            await _alertService.AddRuleAsync(rule);
+            if (IsEditing)
+            {
+                rule.Id = EditingRuleId!;
+                await _alertService.UpdateRuleAsync(rule);
+                Logger?.LogInformation(
+                    "更新价格告警: {RuleId} {Code} {Scope} {Condition} {KLineType} {Value}",
+                    rule.Id, rule.AssetCode, rule.Scope, rule.Condition, rule.KLineType, targetValue);
+            }
+            else
+            {
+                await _alertService.AddRuleAsync(rule);
+                Logger?.LogInformation(
+                    "添加价格告警: {Code} {Scope} {Condition} {KLineType} {Value}",
+                    rule.AssetCode, rule.Scope, rule.Condition, rule.KLineType, targetValue);
+            }
 
+            ResetRuleForm();
+            EditingRuleId = null;
+            IsCreateFormExpanded = false;
+        }, IsEditing ? "更新告警规则" : "添加告警规则");
+    }
+
+    /// <summary>编辑规则：把既有配置回填到创建表单，提交时按 ID 原地更新。</summary>
+    [RelayCommand]
+    private void EditRule(string? ruleId)
+    {
+        if (string.IsNullOrEmpty(ruleId))
+            return;
+
+        var rule = _alertService.Rules.FirstOrDefault(r => r.Id == ruleId);
+        if (rule == null)
+            return;
+
+        ValidationError = string.Empty;
+        EditingRuleId = rule.Id;
+        NewRuleScope = rule.Scope;
+        NewRuleCondition = rule.Condition;
+        NewRuleKLineType = rule.KLineType;
+        NewRuleTargetValue = rule.TargetPrice.ToString("0.########", CultureInfo.InvariantCulture);
+        NewRuleIsOneTime = rule.IsOneTime;
+        NewRuleConfirmTicks = rule.ConfirmTicks;
+        NewRuleConfirmSeconds = rule.ConfirmSeconds;
+        NewRuleCooldownMinutes = rule.CooldownMinutes;
+        NewRuleMaxTriggerCount = rule.MaxTriggerCount;
+        NewRuleRequireConfirmation = rule.TradingImpact == AlertTradingImpact.RequireConfirmation;
+        IsAdvancedOptionsExpanded = rule.ConfirmTicks > 0 || rule.ConfirmSeconds > 0
+            || rule.CooldownMinutes > 0 || rule.MaxTriggerCount > 0 || NewRuleRequireConfirmation;
+
+        if (rule.Scope == AlertScope.Watchlist)
+        {
             NewRuleSelectedAsset = null;
             NewRuleAssetText = string.Empty;
-            NewRuleTargetValue = string.Empty;
-            NewRuleConfirmTicks = 0;
-            NewRuleConfirmSeconds = 0;
-            NewRuleCooldownMinutes = 0;
-            NewRuleMaxTriggerCount = 0;
-            NewRuleRequireConfirmation = false;
-            NewRuleIsOneTime = false;
+            AssetOptions.Clear();
+        }
+        else
+        {
+            var option = new AssetOption { Name = rule.AssetName, Code = rule.AssetCode };
+            // 与深链预填同一顺序：先落选中项再回填文本，避免防抖搜索清空候选
+            NewRuleSelectedAsset = option;
+            AssetOptions.Clear();
+            AssetOptions.Add(option);
+            NewRuleAssetText = option.Display;
+        }
 
-            Logger?.LogInformation(
-                "添加价格告警: {Code} {Scope} {Condition} {KLineType} {Value}",
-                rule.AssetCode, rule.Scope, rule.Condition, rule.KLineType, targetValue);
-        }, "添加告警规则");
+        _createFormUserToggled = true;
+        IsCreateFormExpanded = true;
+    }
+
+    /// <summary>取消编辑：清空表单并回到新建模式。</summary>
+    [RelayCommand]
+    private void CancelEdit()
+    {
+        ResetRuleForm();
+        EditingRuleId = null;
+    }
+
+    /// <summary>清空表单输入（保留条件/作用域等选择项，与既有新建成功后的行为一致）。</summary>
+    private void ResetRuleForm()
+    {
+        NewRuleSelectedAsset = null;
+        NewRuleAssetText = string.Empty;
+        NewRuleTargetValue = string.Empty;
+        NewRuleConfirmTicks = 0;
+        NewRuleConfirmSeconds = 0;
+        NewRuleCooldownMinutes = 0;
+        NewRuleMaxTriggerCount = 0;
+        NewRuleRequireConfirmation = false;
+        NewRuleIsOneTime = false;
+        ValidationError = string.Empty;
     }
 
     /// <summary>

@@ -40,6 +40,12 @@ public interface IDialogService
     Task<bool> ShowTradeApprovalAsync(TradeApprovalRequest request, CancellationToken ct = default);
 
     /// <summary>
+    /// 显示对冲开仓批准对话框（置顶、模态），列出两条腿、实时重估的年化、最坏损失与风险提示。
+    /// 语义同 <see cref="ShowTradeApprovalAsync"/>：只有用户点击“批准”才返回 true，其余一律 false（fail-closed）。
+    /// </summary>
+    Task<bool> ShowHedgeApprovalAsync(HedgeApprovalRequest request, CancellationToken ct = default);
+
+    /// <summary>
     /// 显示输入对话框
     /// </summary>
     Task<string?> ShowInputDialogAsync(string title, string message, string? defaultValue = null);

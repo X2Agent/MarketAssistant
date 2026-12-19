@@ -7,6 +7,7 @@ using MarketAssistant.Applications.Charts.Models;
 using MarketAssistant.Applications.Favorites;
 using MarketAssistant.Applications.Market;
 using MarketAssistant.Applications.Market.Models;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Navigation;
 using Microsoft.Extensions.Logging;
@@ -53,6 +54,7 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
     private KLineType _currentKLineType = KLineType.Daily;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsChainToken), nameof(DisplayCode), nameof(DisclaimerText), nameof(CanTrade), nameof(SupportsOrderBook), nameof(OrderBookUnavailableText))]
     private string _assetCode = "";
 
     [ObservableProperty]
@@ -135,11 +137,27 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
 
     partial void OnIsFavoriteChanged(bool value) => OnPropertyChanged(nameof(FavoriteLabel));
 
-    /// <summary>当前市场是否支持交易（决定“快捷交易”按钮可见性，A 股隐藏）。</summary>
-    public bool CanTrade => _marketContext.CurrentCapability.SupportsTrading;
+    /// <summary>当前标的是否为链上代币（DEX 池定价，没有交易所盘口，也不能交易）。</summary>
+    public bool IsChainToken => CryptoAssetRef.IsChainToken(AssetCode);
 
-    /// <summary>当前市场是否提供盘口深度（A 股无公开五档数据源）。</summary>
-    public bool SupportsOrderBook => _marketContext.CurrentCapability.SupportsOrderBook;
+    /// <summary>界面展示用代码：链上代币缩写为 <c>0x6982…1933</c>，其余原样。</summary>
+    public string DisplayCode => CryptoAssetRef.ToDisplayCode(AssetCode);
+
+    /// <summary>页头数据时效说明。链上行情约 15 秒刷新，且池价格可能剧烈波动。</summary>
+    public string DisclaimerText => IsChainToken
+        ? "链上行情约 15 秒刷新 · 池价格可能剧烈波动，数据仅供参考，不构成投资建议"
+        : "行情延迟约 3 秒 · 数据仅供参考，不构成投资建议";
+
+    /// <summary>当前市场是否支持交易（决定“快捷交易”按钮可见性，A 股隐藏；链上代币不可交易）。</summary>
+    public bool CanTrade => _marketContext.CurrentCapability.SupportsTrading && !IsChainToken;
+
+    /// <summary>当前标的是否提供盘口深度（A 股无公开五档数据源；链上代币由流动性池定价，没有盘口）。</summary>
+    public bool SupportsOrderBook => _marketContext.CurrentCapability.SupportsOrderBook && !IsChainToken;
+
+    /// <summary>无盘口时的说明文案。</summary>
+    public string OrderBookUnavailableText => IsChainToken
+        ? "链上代币由流动性池定价，没有盘口，已展示行情数据。"
+        : "当前市场暂无盘口数据源，已展示行情数据。";
 
     /// <summary>
     /// 盘口区块骨架是否可见：与行情数据同一延迟信号，避免快数据源下右侧两卡各闪一下灰块。
@@ -327,7 +345,8 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
         if (string.IsNullOrEmpty(AssetCode))
             return;
 
-        WeakReferenceMessenger.Default.Send(new NavigationMessage("Analysis", new AssetNavigationParameter(AssetCode, AssetName)));
+        WeakReferenceMessenger.Default.Send(new NavigationMessage("Analysis",
+            new AssetNavigationParameter(AssetCode, AssetName, marketType: _marketContext.CurrentMarket)));
     }
 
     private void NavigateToTradingAsync()
@@ -348,7 +367,7 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
 
     /// <summary>
     /// 将详情页资产代码归一化为收藏存储所用的 code（统一走 <see cref="FavoriteCodeNormalizer"/>），
-    /// 并保留交易所/来源标记用于展示：A 股取 SH/SZ 前缀，虚拟币固定 Binance。
+    /// 并保留交易所/来源标记用于展示：A 股取 SH/SZ 前缀，币安交易对固定 Binance，链上代币取链名。
     /// </summary>
     private string NormalizeFavoriteCode(out string market)
     {
@@ -357,7 +376,9 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
 
         if (_marketContext.CurrentMarket == MarketType.Crypto)
         {
-            market = "Binance";
+            market = CryptoAssetRef.IsChainToken(normalized)
+                ? ChainRegistry.ToDisplayName(CryptoAssetRef.Parse(normalized).Chain!)
+                : "Binance";
         }
         else
         {
@@ -721,7 +742,8 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
             ToneValue: isBid ? 1m : -1m);
     }
 
-    /// <summary>构建行情数据指标。开高低收、成交量、成交额、振幅等逐 bar 数据由 K 线图图例展示，此处只保留快照级指标。
+    /// <summary>构建行情数据指标。开高低收、成交量、成交额、振幅等逐 bar 数据由 K 线图图例展示，此处只保留快照级指标，
+    /// 其后接数据源附带的特有指标（如链上代币的流动性 / FDV / 池龄）。
     /// 数据源未提供的项直接略过（界面是两列等分网格，保留占位会留下空洞），其余项顺序固定。</summary>
     private static ObservableCollection<MarketMetricItem> BuildMarketMetrics(MarketSnapshot? snapshot) =>
         new(new[]
@@ -730,7 +752,9 @@ public partial class AssetPageViewModel : ViewModelBase, INavigationAware<AssetN
             new MarketMetricItem("量比", MarketValueFormatter.FormatRatio(snapshot?.VolumeRatio)),
             new MarketMetricItem("市盈率", MarketValueFormatter.FormatRatio(snapshot?.Pe)),
             new MarketMetricItem("市净率", MarketValueFormatter.FormatRatio(snapshot?.Pb))
-        }.Where(metric => metric.HasValue));
+        }
+        .Concat((snapshot?.ExtraMetrics ?? []).Select(extra => new MarketMetricItem(extra.Label, extra.Value)))
+        .Where(metric => metric.HasValue));
 
     private void CalculatePriceInfo(List<KLineData> data)
     {

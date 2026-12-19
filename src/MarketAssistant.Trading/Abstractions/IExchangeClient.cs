@@ -18,6 +18,25 @@ public interface IExchangeClient
     /// </summary>
     bool IsFutures { get; }
 
+    /// <summary>
+    /// 客户端订单 ID 的最大长度。币安 36，OKX 32。
+    /// 条件单用确定性 ID（前缀 + 策略 ID + 腿别）做对账归因，超长时必须**明确失败而不是截断**——
+    /// 截断会让不同策略的 ID 碰撞，对账与撤单会张冠李戴。
+    /// </summary>
+    int ClientOrderIdMaxLength => 36;
+
+    /// <summary>
+    /// 是否支持交易所侧追踪止损。OKX 的 <c>move_stop</c> 与币安的
+    /// <c>TRAILING_STOP_MARKET</c> 语义不同，v1 返回 false，调用方必须在创建与下单两侧都拒绝。
+    /// </summary>
+    bool SupportsTrailingStop => true;
+
+    /// <summary>
+    /// 下单响应是否缺少手续费资产信息：为 true 时执行器在成交后按客户端订单 ID 回查一次订单再记账（币安的成交回报没有手续费资产）。
+    /// 做成客户端自己声明的能力，执行器就不必判断具体是哪家交易所的实现类型。
+    /// </summary>
+    bool PlacementResponseOmitsCommission => false;
+
     Task<ExchangeAccountInfo> GetAccountInfoAsync(CancellationToken ct = default);
 
     /// <param name="clientOrderId">客户端自定义订单 ID，用于网络重试时实现幂等性，避免重复下单</param>

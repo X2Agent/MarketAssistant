@@ -1,11 +1,11 @@
-using MarketAssistant.Agents.Analysts;
 using MarketAssistant.Agents.Analysts.Attributes;
+using MarketAssistant.Applications.Settings;
+using MarketAssistant.Agents.MarketAnalysis.Models;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Services.Agents.Analysts;
 using Microsoft.Agents.AI;
-using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
-using System.ComponentModel;
 using System.Reflection;
 
 namespace MarketAssistant.Agents.MarketAnalysis;
@@ -20,7 +20,7 @@ namespace MarketAssistant.Agents.MarketAnalysis;
 /// </remarks>
 public partial class MarketAnalysisWorkflow
 {
-    private List<Type> GetEnabledAnalysts()
+    internal List<Type> GetEnabledAnalysts(string assetSymbol)
     {
         var enabledAnalysts = new List<Type>();
         var enabledAnalystRoles = _userSettingService.CurrentSetting.EnabledAnalystRoles;
@@ -28,6 +28,7 @@ public partial class MarketAnalysisWorkflow
         // 获取所有 AnalystAgentBase 的非抽象子类
         var agentTypes = AnalystTypeRegistry.GetConcreteAnalystTypes();
         var currentMarket = _marketContext.CurrentMarket;
+        var isChainToken = CryptoAssetRef.IsChainToken(assetSymbol);
 
         foreach (var agentType in agentTypes)
         {
@@ -36,6 +37,9 @@ public partial class MarketAnalysisWorkflow
 
             // 分析师必须声明支持当前市场（未标注 SupportedMarkets 视为全市场支持）
             if (!SupportedMarketsAttribute.SupportsMarket(agentType, currentMarket)) continue;
+
+            // 链上代币没有币安交易对：依赖币安数据的分析师不适用，直接不运行（不是运行失败，不进失败名单）
+            if (isChainToken && agentType.GetCustomAttribute<RequiresCexListingAttribute>() != null) continue;
 
             var agentClassName = agentType.Name;
 
@@ -71,6 +75,7 @@ public partial class MarketAnalysisWorkflow
         List<Type> analystTypes,
         MarketSnapshotContextProvider marketSnapshot,
         ChatClientRuntime runtime,
+        List<AnalysisModelEvidence> runModels,
         Action<Type, Exception>? onAnalystDegraded = null)
     {
         _logger.LogInformation("开始创建分析师代理，数量: {Count}", analystTypes.Count);
@@ -86,7 +91,7 @@ public partial class MarketAnalysisWorkflow
             {
                 // 角色级模型分配：该角色单独配置了模型时使用独立 Runtime，
                 // 未配置则复用默认 Runtime（避免为每个角色重复创建客户端）
-                var agentRuntime = ResolveRuntimeForRole(type, runtime);
+                var agentRuntime = AnalystModelAssignment.ResolveRuntime(_userSettingService.CurrentSetting, _chatClientFactory, _logger, type, runtime);
                 // 失败隔离由工厂统一附加（中间件顺序契约见 AnalystAgentFactory.CreateAnalyst）：
                 // 这里只传降级回调，保证 Token 熔断等内层异常被转换为失败标记消息而非中断工作流。
                 var agent = _analystAgentFactory.CreateAnalyst(
@@ -101,6 +106,7 @@ public partial class MarketAnalysisWorkflow
                 // （如 "FundamentalAnalyst"），正是 MAF 生成 ExecutorId 时使用的前缀。
                 // DisplayName 取类型上的 [DisplayName] 特性（与 YAML displayName 一致）。
                 var displayName = GetAnalystDisplayNameFromType(type);
+                runModels.Add(new(displayName, agentRuntime.ProviderId, agentRuntime.ModelId));
                 if (!string.IsNullOrEmpty(agent.Name))
                 {
                     nameToDisplayName[agent.Name] = displayName;

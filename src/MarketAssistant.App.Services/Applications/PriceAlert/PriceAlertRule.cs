@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using MarketAssistant.Applications.AlertCenter;
 using MarketAssistant.Applications.Assets;
 using MarketAssistant.Applications.Charts.Models;
+using MarketAssistant.DataProviders.Web3;
 
 namespace MarketAssistant.Applications.PriceAlert;
 
@@ -13,6 +14,10 @@ public partial class PriceAlertRule : ObservableObject
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
     public string AssetCode { get; set; } = string.Empty;
+
+    /// <summary>界面展示用代码：链上代币缩写为 <c>0x6982…1933</c>，其余原样。</summary>
+    public string DisplayAssetCode => CryptoAssetRef.ToDisplayCode(AssetCode);
+
     public string AssetName { get; set; } = string.Empty;
     public MarketType MarketType { get; set; } = MarketType.Crypto;
     public AlertCondition Condition { get; set; }

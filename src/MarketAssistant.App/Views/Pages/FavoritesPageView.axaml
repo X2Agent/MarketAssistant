@@ -111,7 +111,7 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <!-- 高密度表格视图（对齐 design.md 4.7 Dense Table）：列头点击排序，行双击或选中后按 Enter 进详情 -->
+            <!-- 高密度表格视图（表格规则见 design.md 7.4）：列头点击排序，行双击或选中后按 Enter 进详情 -->
             <DataGrid x:Name="AssetsGrid"
                       ItemsSource="{Binding Assets}"
                       IsVisible="{Binding IsTableView}"

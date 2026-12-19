@@ -23,7 +23,7 @@ namespace MarketAssistant.Services.Trading;
 /// 造成每次对账都"发现差异"并反复写库。
 /// </summary>
 public sealed class PositionReconciliationService(
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     TradingDataService dataService,
     TradeExecutor tradeExecutor,
     IAlertCenterService alertCenterService,

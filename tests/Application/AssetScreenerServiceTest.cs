@@ -79,7 +79,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -114,7 +114,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -158,7 +158,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -177,6 +177,7 @@ public sealed class AssetScreenerServiceTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // CoinGecko 客户端的限流器是进程级静态的，与其他用到它的测试串行运行以免互相排队超限
     public async Task ScreenAsync_Crypto_WithDefaultCriteria_ShouldReturnCryptos()
     {
         // Arrange
@@ -188,7 +189,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -201,6 +202,7 @@ public sealed class AssetScreenerServiceTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // 同上：CoinGecko 限流器是进程级静态的
     public async Task ScreenAsync_Crypto_WithMarketCapFilter_ShouldReturnFilteredCryptos()
     {
         // Arrange - 测试市值筛选
@@ -220,7 +222,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -240,6 +242,7 @@ public sealed class AssetScreenerServiceTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // 同上：CoinGecko 限流器是进程级静态的
     public async Task ScreenAsync_Crypto_WithPriceChangeFilter_ShouldReturnFilteredCryptos()
     {
         // Arrange - 测试价格变化筛选
@@ -259,7 +262,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -274,6 +277,7 @@ public sealed class AssetScreenerServiceTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // 同上：CoinGecko 限流器是进程级静态的
     public async Task ScreenAsync_Crypto_WithMultipleCriteria_ShouldReturnFilteredCryptos()
     {
         // Arrange - 测试多条件组合筛选
@@ -298,7 +302,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);
@@ -318,6 +322,7 @@ public sealed class AssetScreenerServiceTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // 同上：CoinGecko 限流器是进程级静态的
     public async Task ScreenAsync_Crypto_WithMarketCapRankFilter_ShouldReturnTopCryptos()
     {
         // Arrange - 测试市值排名筛选
@@ -337,7 +342,7 @@ public sealed class AssetScreenerServiceTest
         };
 
         // Act
-        var result = await service.ScreenAsync(criteria);
+        var result = (await service.ScreenAsync(criteria)).Assets;
 
         // Assert
         Assert.IsNotNull(result);

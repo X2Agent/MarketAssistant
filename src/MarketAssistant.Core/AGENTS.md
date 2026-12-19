@@ -1,52 +1,21 @@
 # MarketAssistant.Core — AGENTS.md
 
-共享基础层，提供全局枚举、工具类、异常处理和基础扩展，被所有其他项目引用。**零项目依赖**——仅依赖 `Microsoft.Extensions.Logging.Abstractions`。
-
----
-
-## 目录结构
-
-```
-MarketAssistant.Core/
-├── Infrastructure/
-│   ├── Core/
-│   │   ├── MarketType.cs              ← 市场类型枚举（AShare / Crypto）
-│   │   ├── FriendlyException.cs       ← 用户友好异常（消息直接展示在 UI）
-│   │   ├── ErrorMessageMapper.cs      ← 技术异常 → 用户友好消息映射
-│   │   ├── StockSymbolConverter.cs    ← A 股代码格式转换
-│   │   ├── CryptoSymbolConverter.cs   ← 加密货币符号转换
-│   │   ├── LlmJsonExtractor.cs        ← LLM 返回文本 JSON 稳健提取/反序列化
-│   │   ├── MarketAssistantDiagnostics.cs ← 诊断辅助
-│   │   └── StructuredOutputMode.cs    ← 结构化输出模式
-│   ├── Extensions/
-│   │   └── EnumExtensions.cs          ← GetDescription() 扩展
-```
-
----
+共享基础层，提供全局枚举、跨模块基础类型、异常与错误映射、代码归一与通用提取工具。**零项目依赖**（仅 `Microsoft.Extensions.Logging.Abstractions`），不要引用任何 UI、AI、HTTP 或业务项目。
 
 ## 关键类型
 
-| 类型 | 用途 |
-|------|------|
-| `MarketType` | 多市场 Keyed Services 的 key，贯穿整个架构 |
-| `FriendlyException` | 抛出后消息直接展示给用户，不要用于非用户可见的内部错误 |
-| `ErrorMessageMapper` | 静态方法 `GetUserFriendlyMessage(Exception)`；`TryGetProviderErrorMessage(Exception, out string?)` 仅对 LLM 供应商异常（按类型名匹配 `ClientResultException`）给出可读文案，调用方需保留其他异常原始 `Message` 时使用 |
-| `StockSymbolConverter` / `CryptoSymbolConverter` | 不同 API 间的代码格式转换 |
-| `LlmJsonExtractor` | LLM 返回文本的 JSON 稳健提取与反序列化（多层兜底：直接解析→剥离 markdown→Utf8JsonReader 精确定位） |
-
----
+- `MarketType`：`AShare`、`Crypto`、`Prediction`，是多市场 Keyed Services 的 key，贯穿架构。
+- `FriendlyException`：消息会直接展示给用户，不要用它包装非用户可见的内部错误。
+- `ErrorMessageMapper`：`GetUserFriendlyMessage(Exception)` 生成面向用户的文案；`TryGetProviderErrorMessage` 只对 LLM 供应商异常（按类型名识别 `ClientResultException`）给出可读文案，调用方需保留其他异常的原始 `Message`。
+- `StockSymbolConverter` / `CryptoSymbolConverter`：不同 API 的代码格式转换。`CryptoSymbolConverter.ToBinanceFormat` 对含 `:` 的输入（链上代币键 `{链}:{地址}`）**抛 `FriendlyException`**——未点名的交易、风控、持仓、策略路径因此默认拒绝链上代币，而不是拼出错误交易对；链上资产身份解析在 `DataProviders` 的 `CryptoAssetRef`（Core 不依赖 `ChainRegistry`），不要在这里另加解析分支。
+- `LlmJsonExtractor`：LLM 返回文本的 JSON 稳健提取与反序列化（直接解析 → 剥离 Markdown 围栏 → `Utf8JsonReader` 精确定位）。新增消费方优先复用它，不另写 JSON 截取。
+- `DateKeys`：按本地日期语义生成缓存/持久化键，业务侧日期键统一走这里，避免各处时区口径漂移。
+- `Infrastructure/Core/` 放通用类型与映射，`Infrastructure/Extensions/` 放扩展方法，`Prediction/` 放预测市场只读模型（命名空间 `MarketAssistant.Prediction`）。
 
 ## 编码约定
 
-- 此项目是**共享基础层**，可包含工具类和基础模型，但不应包含任何 UI 框架、AI 框架、消息总线消息类或具体 API 调用逻辑。
-- 新增类型应放入对应的命名空间目录（`Infrastructure/Core/`、`Infrastructure/Extensions/` 等）。
-- `MarketType` 枚举新增值时，需同步在所有消费项目中注册对应的 Keyed Service 实现。
-- 避免引入重量级 NuGet 包——Core 应保持轻量。
-
----
-
-## 构建
-
-```bash
-dotnet build src/MarketAssistant.Core/MarketAssistant.Core.csproj -c Debug
-```
+- 只放可在全项目复用、无 IO、无框架依赖的基础类型；一次性业务逻辑留在所属项目。
+- 新增类型放入对应命名空间目录，命名空间按目录拼接而非项目名。
+- `MarketType` 新增值时，各消费项目的市场模块注册规则见 [`docs/architecture.md`](../../docs/architecture.md) 第三节与根 `AGENTS.md`。
+- 避免引入重量级 NuGet 包，保持 Core 轻量、可被所有项目直接引用。
+- 构建与测试命令见根 [`AGENTS.md`](../../AGENTS.md)。

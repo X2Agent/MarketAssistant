@@ -1,17 +1,15 @@
 using System.Globalization;
-using MarketAssistant.Infrastructure.Core;
 
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
 /// 交易紧急停止状态仓储（internal）：全局单例行的停机标记读写。
-/// 与 <see cref="TradingEnvironmentService"/> 的环境 key 无关——停机是全局状态，
+/// 与任何交易环境的分区 key 无关——停机是全局状态，
 /// 不随交易模式切换失效（避免"切环境即自动恢复交易"的意外）。
 /// </summary>
 internal sealed class TradingControlRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, environment, logger)
+    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, logger), ITradingHaltStore
 {
     /// <summary>单例行主键。</summary>
     private const int SingletonId = 1;

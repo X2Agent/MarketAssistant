@@ -67,4 +67,10 @@ public class TradingStrategy
     /// 对账时与策略当前参数比对，不一致则撤旧挂新；挂单成功后回写。
     /// </summary>
     public string? ConditionOrderFingerprint { get; set; }
+
+    /// <summary>
+    /// 策略所属的交易环境（场所 × 模式）。由读取它的仓储填充——归属由所在环境的仓储分区决定，
+    /// 不随策略对象写入；尚未持久化的新建策略为 null。
+    /// </summary>
+    public TradingEnvironment? Environment { get; set; }
 }

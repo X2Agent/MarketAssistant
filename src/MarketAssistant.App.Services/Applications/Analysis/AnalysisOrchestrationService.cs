@@ -79,7 +79,7 @@ public class AnalysisOrchestrationService(
             }
 
             _logger.LogInformation("开始新的分析: {AssetCode}", assetCode);
-            var report = await _workflow.AnalyzeAsync(assetCode, runId, cancellationToken);
+            var report = await _workflow.AnalyzeAsync(assetCode, runId, cancellationToken, _cacheService.GetConfigFingerprint());
 
             // 先归档再缓存：归档失败会抛异常，此时不缓存，
             // 避免"缓存命中但历史缺失"的幽灵报告，让用户下次重试
@@ -93,18 +93,6 @@ public class AnalysisOrchestrationService(
         {
             semaphore.Release();
         }
-    }
-
-    public async Task<MarketAnalysisReport?> LoadHistoryReportAsync(
-        long reportId, CancellationToken cancellationToken = default)
-    {
-        return await _archiveService.LoadAsync(reportId, cancellationToken);
-    }
-
-    public async Task<List<ReportSummary>> GetReportHistoryAsync(
-        string assetCode, CancellationToken cancellationToken = default)
-    {
-        return await _archiveService.GetSummariesAsync(assetCode, 20, cancellationToken);
     }
 
     /// <summary>

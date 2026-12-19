@@ -86,6 +86,55 @@ public sealed class MarkdownReportExporterTest
         Assert.DoesNotContain("```json", markdown);
     }
 
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void Export_WithAnalystFailure_ShouldSeparateRunFailureAndAiSelfAssessment()
+    {
+        var message = new ChatMessage(ChatRole.Assistant,
+            AnalystFailureMessages.BuildFailureText(AnalystNames.Technical, "行情请求超时"))
+        {
+            AuthorName = AnalystNames.Technical
+        };
+        var report = CreateReport(message);
+        report.CoordinatorResult.QualityMetrics = new AnalysisQualityMetrics
+        {
+            MissingDataDimensions = ["技术面"],
+            LimitationsNote = "新闻资料不足"
+        };
+
+        var markdown = MarkdownReportExporter.Export(report);
+
+        Assert.Contains("## 数据可信度与局限", markdown);
+        Assert.Contains("程序记录：以下分析师未完成", markdown);
+        Assert.Contains("技术分析师：行情请求超时", markdown);
+        Assert.Contains("AI 自评质量与缺口", markdown);
+        Assert.Contains("以下数据维度由 AI 自评缺失", markdown);
+        Assert.Contains("AI 自评局限", markdown);
+        Assert.Contains("评级、评分、目标价与操作建议均为 AI 推断", markdown);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void Export_RunEvidence_ShouldIncludeModelsToolsAndRecordedFailures()
+    {
+        var report = CreateReport(Analyst("结论"));
+        report.RunEvidence = new(
+            report.CreatedAt,
+            TimeSpan.FromSeconds(3.2),
+            [new("基本面", "provider", "model-id")],
+            [new("GetQuote", null, report.CreatedAt, 2, 1)],
+            FailedAnalysts: ["技术分析师：工具超时"]);
+
+        var markdown = MarkdownReportExporter.Export(report);
+
+        Assert.Contains("实际模型：", markdown);
+        Assert.Contains("provider / model-id", markdown);
+        Assert.Contains("来源未记录 · GetQuote", markdown);
+        Assert.Contains("完成 2 / 失败 1", markdown);
+        Assert.Contains("技术分析师：工具超时", markdown);
+        Assert.Contains("不能证明数据新鲜度", markdown);
+    }
+
     private static int CountOccurrences(string text, string value)
     {
         var count = 0;

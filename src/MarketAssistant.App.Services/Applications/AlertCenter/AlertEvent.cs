@@ -1,4 +1,4 @@
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.DataProviders.Web3;
 
 namespace MarketAssistant.Applications.AlertCenter;
 
@@ -15,7 +15,8 @@ public enum AlertLevel
 }
 
 /// <summary>
-/// 告警来源：价格告警规则、风险评估器、AI 信号、系统内部。
+/// 告警来源：价格告警规则、风险评估器、AI 信号、系统内部、套利雷达观察到的机会。
+/// 枚举值以整数持久化到 alert_events.source，新增成员只能追加在末尾。
 /// </summary>
 public enum AlertSource
 {
@@ -25,7 +26,9 @@ public enum AlertSource
 
     Signal,
 
-    System
+    System,
+
+    Opportunity
 }
 
 /// <summary>
@@ -69,15 +72,27 @@ public sealed class AlertEvent
     public int OccurrenceCount { get; set; } = 1;
 
     /// <summary>
-    /// 去重键：同类告警（同来源/市场/标的/标题）在合并窗口内只产生一条记录。
+    /// 告警作用域：空 = 标的级（对所有交易环境生效）；非空 = 交易环境分区键，只对该环境生效。
+    /// 两个环境各自的同类告警（如两个账户的强平预警）按作用域分别合并、分别登记与解除联动门，
+    /// 一个环境的告警解除不会放开另一个环境的门。
     /// </summary>
-    public string DedupeKey => BuildDedupeKey(Source, MarketType, Symbol, Title);
+    public string Scope { get; init; } = string.Empty;
 
-    public static string BuildDedupeKey(AlertSource source, MarketType marketType, string symbol, string title) =>
-        $"{source}:{marketType}:{NormalizeSymbol(symbol)}:{title}";
+    /// <summary>
+    /// 去重键：同类告警（同来源/市场/标的/标题/作用域）在合并窗口内只产生一条记录。
+    /// </summary>
+    public string DedupeKey => BuildDedupeKey(Source, MarketType, Symbol, Title, Scope);
 
-    public static string NormalizeSymbol(string symbol) =>
-        symbol?.Trim().ToUpperInvariant() ?? string.Empty;
+    public static string BuildDedupeKey(
+        AlertSource source, MarketType marketType, string symbol, string title, string scope = "") =>
+        $"{source}:{marketType}:{NormalizeSymbol(symbol)}:{title}:{scope}";
+
+    /// <summary>标的归一：交易所代码大写；链上代币规范键（含 ':'，Solana 地址区分大小写）保持原样，大写后无法还原。</summary>
+    public static string NormalizeSymbol(string symbol)
+    {
+        var trimmed = symbol?.Trim() ?? string.Empty;
+        return CryptoAssetRef.IsChainToken(trimmed) ? trimmed : trimmed.ToUpperInvariant();
+    }
 
     // ---- 展示辅助（UI 历史列表绑定用）----
 
@@ -96,13 +111,18 @@ public sealed class AlertEvent
     public string OccurrenceText => OccurrenceCount > 1 ? $"已发生 {OccurrenceCount} 次" : string.Empty;
 
     /// <summary>标的展示文本（系统级告警无标的）。</summary>
-    public string SymbolText => string.IsNullOrWhiteSpace(Symbol) ? "系统" : Symbol;
+    public string SymbolText => string.IsNullOrWhiteSpace(Symbol) ? "系统" : CryptoAssetRef.ToDisplayCode(Symbol);
 
-    /// <summary>是否携带标的（系统级告警为 false，不提供 AI 归因入口）。</summary>
-    public bool HasSymbol => !string.IsNullOrWhiteSpace(Symbol);
+    /// <summary>是否来自套利雷达（历史列表据此提供「查看雷达」入口）。</summary>
+    public bool IsOpportunity => Source == AlertSource.Opportunity;
 
     /// <summary>所属市场展示文本。</summary>
-    public string MarketTypeText => MarketType == MarketType.Crypto ? "虚拟币" : "A股";
+    public string MarketTypeText => MarketType switch
+    {
+        MarketType.Crypto => "虚拟币",
+        MarketType.Prediction => "预测",
+        _ => "A股"
+    };
 
     public bool IsLevelInfo => Level == AlertLevel.Info;
 

@@ -13,7 +13,7 @@ public sealed class StrategyPerformanceServiceTest
 {
     private static StrategyPerformanceService CreateService(List<TradeRecord> records)
     {
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(TradingRuntimeTestKit.TestEnvironment, NullLogger<TradingDataService>.Instance);
         dataService
             .Setup(service => service.GetRecordsByStrategyAsync("strategy-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(records);
@@ -108,7 +108,7 @@ public sealed class StrategyPerformanceServiceTest
     [TestCategory("Unit")]
     public async Task GetShadowAsync_ReadFails_ShouldPropagate()
     {
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(TradingRuntimeTestKit.TestEnvironment, NullLogger<TradingDataService>.Instance);
         var shadowService = new Mock<ShadowTradingService>(null!, NullLogger<ShadowTradingService>.Instance);
         shadowService.Setup(s => s.LoadAsync(
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -122,7 +122,7 @@ public sealed class StrategyPerformanceServiceTest
     [TestCategory("Unit")]
     public async Task GetShadowAsync_Cancelled_ShouldPropagateCancellation()
     {
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(TradingRuntimeTestKit.TestEnvironment, NullLogger<TradingDataService>.Instance);
         var shadowService = new Mock<ShadowTradingService>(null!, NullLogger<ShadowTradingService>.Instance);
         shadowService.Setup(s => s.LoadAsync(
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

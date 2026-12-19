@@ -1,4 +1,6 @@
-using MarketAssistant.DataProviders;
+using MarketAssistant.Agents.Tools.Models.Crypto;
+using MarketAssistant.Applications.Market;
+using MarketAssistant.Infrastructure.Extensions;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -8,14 +10,14 @@ namespace MarketAssistant.Services.Trading;
 /// <summary>
 /// 风控网关，所有交易指令必须经过风控检查
 /// </summary>
-public class RiskManager(
+public partial class RiskManager(
     TradingDataService dataService,
     CryptoPortfolioService portfolioService,
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     TradingHaltState haltState,
     ApiHealthMonitor apiHealthMonitor,
     ILogger<RiskManager> logger,
-    BinanceMarketDataService? marketDataService,
+    IEnumerable<IVenueDerivativesSource>? venueSources,
     StrategyPerformanceService? performanceService)
 {
     private readonly TradingDataService _dataService = dataService;
@@ -23,9 +25,33 @@ public class RiskManager(
     private readonly IExchangeClient _exchangeClient = exchangeClient;
     private readonly TradingHaltState _haltState = haltState;
     private readonly ApiHealthMonitor _apiHealthMonitor = apiHealthMonitor;
-    private readonly BinanceMarketDataService? _marketDataService = marketDataService;
+    private readonly IEnumerable<IVenueDerivativesSource>? _venueSources = venueSources;
     private readonly StrategyPerformanceService? _performanceService = performanceService;
     private readonly ILogger<RiskManager> _logger = logger;
+
+    /// <summary>
+    /// 条件单（交易所侧保护单）挂单前的硬闸门，只查紧急停止与对冲腿独占。
+    /// 开仓侧闸门（熔断、仓位与敞口上限等）对保护性离场不适用；但停机后不得再往交易所挂新单，
+    /// 对冲腿所在合约上的 reduceOnly 条件单一旦触发会悄悄平掉对冲腿、留下另一条腿的裸敞口，同样要拒绝。
+    /// </summary>
+    /// <returns>被拒绝时的结果；放行为 null。</returns>
+    /// <remarks>virtual 供单元测试替换。</remarks>
+    public virtual async Task<RiskCheckResult?> ValidateConditionOrderAsync(
+        string instrumentSymbol, CancellationToken ct = default)
+        => await CheckHaltAsync(ct).ConfigureAwait(false)
+           ?? await CheckHedgeLegExclusivityAsync(instrumentSymbol, ct).ConfigureAwait(false);
+
+    /// <summary>紧急停止闸门：已停机时返回拒绝结果，否则为 null。</summary>
+    private async Task<RiskCheckResult?> CheckHaltAsync(CancellationToken ct)
+    {
+        await _haltState.EnsureLoadedAsync(ct).ConfigureAwait(false);
+        if (!_haltState.IsHalted)
+            return null;
+
+        var reason = string.IsNullOrWhiteSpace(_haltState.HaltReason) ? "未注明原因" : _haltState.HaltReason;
+        return RiskCheckResult.Reject(
+            $"交易已紧急停止（{reason}），请在交易台「策略运行」页签恢复后重试；如需立即离场请使用「全部平仓」");
+    }
 
     /// <summary>
     /// 校验交易是否通过风控检查
@@ -47,12 +73,25 @@ public class RiskManager(
         // （停机已先暂停全部策略并撤销条件单，此时不存在策略退出单；手动离场走
         // TradeExecutor.ExecuteEmergencyCloseAsync 专用通道，不经过本方法），
         // 必须先于其它校验，避免停机状态下仍做无意义的账户查询
-        await _haltState.EnsureLoadedAsync(ct).ConfigureAwait(false);
-        if (_haltState.IsHalted)
+        var haltRejection = await CheckHaltAsync(ct).ConfigureAwait(false);
+        if (haltRejection is not null)
+            return haltRejection;
+
+        // 对冲腿的开仓走专用闸门：方向性仓位的单笔 / 总仓位 / 名义敞口 / 资金费护栏对「一多一空」不适用，整组由用户在对冲确认框里批准
+        if (!isExitOrder && strategyId is not null && HedgeOrderTag.IsHedge(strategyId))
         {
-            var reason = string.IsNullOrWhiteSpace(_haltState.HaltReason) ? "未注明原因" : _haltState.HaltReason;
-            return RiskCheckResult.Reject(
-                $"交易已紧急停止（{reason}），请在交易监控页恢复后重试；如需立即离场请使用「全部平仓」");
+            return await ValidateHedgeLegAsync(
+                instrumentSymbol, side, quantity * price, existingHedgeNotionalUsd: 0, ct).ConfigureAwait(false);
+        }
+
+        // 对冲腿独占：本环境同一合约上还有未平的对冲腿时，非对冲订单（含策略出场）一律拒绝。
+        // 单向持仓下反向单会被执行器当成平仓、悄悄减掉对冲腿，同向单会与对冲腿合并（对冲平仓将留下残仓），现货的卖出同样会卖掉对冲腿的币；
+        // 对冲自己的订单（含平仓与回滚）带对冲标识不经过这里，「全部平仓」走专用通道也不经过本方法
+        if (strategyId is null || !HedgeOrderTag.IsHedge(strategyId))
+        {
+            var exclusivityRejection = await CheckHedgeLegExclusivityAsync(instrumentSymbol, ct).ConfigureAwait(false);
+            if (exclusivityRejection is not null)
+                return exclusivityRejection;
         }
 
         if (isExitOrder)
@@ -338,35 +377,17 @@ public class RiskManager(
                         $"买入金额 {orderValueUSDT:F2} USDT 超过可用余额 {availableQuote:F2} USDT");
             }
 
-            // 最大回撤熔断：峰值取最近 30 天滚动窗口，
-            // 窗口随时间滑动，历史峰值自动"过期"，无需手动重置
-            if (!isExitOrder && config.MaxDrawdownPercent > 0)
+            if (!isExitOrder)
             {
-                var peakValue = await _dataService
-                    .GetPeakAccountValueAsync(DateTime.UtcNow.AddDays(-30), ct)
-                    .ConfigureAwait(false);
-                if (peakValue > 0)
-                {
-                    var drawdownPercent = (peakValue - totalUSDT) / peakValue * 100;
-                    if (drawdownPercent >= config.MaxDrawdownPercent)
-                        return RiskCheckResult.Reject(
-                            $"账户回撤 {drawdownPercent:F1}% 已达熔断阈值 {config.MaxDrawdownPercent}%，停止交易");
-                }
-            }
-
-            // 日亏损熔断：仅当账户总值达到有意义的最小阈值时才计算百分比，
-            // 避免极小余额（如 0.01 USDT）导致百分比爆炸误触发熔断
-            const decimal MinMeaningfulTotalUsdt = 10m;
-            if (!isExitOrder && totalUSDT >= MinMeaningfulTotalUsdt)
-            {
-                var dailyLossPercent = Math.Abs(todayStats.TotalPnl) / totalUSDT * 100;
-                if (todayStats.TotalPnl < 0 && dailyLossPercent >= config.MaxDailyLossPercent)
-                    return RiskCheckResult.Reject(
-                        $"今日亏损 {dailyLossPercent:F1}% 已达上限 {config.MaxDailyLossPercent}%");
+                var breaker = await CheckLossBreakersAsync(config, totalUSDT, todayStats, ct).ConfigureAwait(false);
+                if (breaker != null)
+                    return breaker;
             }
         }
 
-        if (config.RequireConfirmation && orderValueUSDT >= config.ConfirmationThreshold)
+        // 退出单豁免逐单确认：止损、对冲平仓与回滚必须立即执行。对冲的两条腿并发平仓时，
+        // 逐单确认会同时弹出两个确认框，其中一条超时或被拒就留下单腿敞口
+        if (!isExitOrder && config.RequireConfirmation && orderValueUSDT >= config.ConfirmationThreshold)
             return RiskCheckResult.RequireConfirmation(
                 $"订单金额 {orderValueUSDT:F2} USDT 超过确认阈值 {config.ConfirmationThreshold} USDT，需人工确认");
 
@@ -393,6 +414,9 @@ public class RiskManager(
     /// <summary>
     /// 资金费率护栏：临结算 + 费率对本次开仓方向不利时拒单（推迟开仓）。
     ///
+    /// 读订单所在场所自己的费率与结算时间：当前环境的场所 → <see cref="DerivativesVenues.Of"/> → 该场所的行情源。
+    /// 不能固定读币安——OKX 与 Hyperliquid 的结算周期、费率都与币安不同。
+    ///
     /// 行情不可用时放行（返回 null）：资金费率只是"择时优化"，不该因为一个非资金安全的
     /// 辅助查询失败而挡掉交易——与持仓/余额那类 fail-closed 校验的性质不同。
     /// 判定规则见 <see cref="EvaluateFundingGuard"/>（纯逻辑，无 IO 便于单测）。
@@ -400,17 +424,19 @@ public class RiskManager(
     private async Task<RiskCheckResult?> CheckFundingRateAsync(
         string instrumentSymbol, OrderSide side, RiskConfig config, CancellationToken ct)
     {
-        if (_marketDataService == null)
+        var venue = DerivativesVenues.Of(_dataService.Environment.Venue);
+        var source = _venueSources?.FirstOrDefault(candidate => candidate.Venue == venue);
+        var baseAsset = TryExtractBaseAsset(instrumentSymbol);
+        if (source == null || baseAsset == null)
             return null;
 
         try
         {
-            var premiumIndex = await _marketDataService
-                .GetPremiumIndexAsync(instrumentSymbol, ct).ConfigureAwait(false);
-            if (premiumIndex == null)
+            var quote = await source.GetPerpetualAsync(baseAsset, ct).ConfigureAwait(false);
+            if (quote == null)
                 return null;
 
-            var rejection = EvaluateFundingGuard(instrumentSymbol, premiumIndex, side, config, DateTime.UtcNow);
+            var rejection = EvaluateFundingGuard(instrumentSymbol, quote, side, config, DateTime.UtcNow);
             if (rejection != null)
                 _logger.LogInformation("资金费率护栏拦单: {Symbol} {Side} {Reason}",
                     instrumentSymbol, side, rejection.Reason);
@@ -432,18 +458,17 @@ public class RiskManager(
     ///   本次方向若为付费方且 |费率| 超过 <see cref="RiskConfig.FundingRateTolerancePercent"/> → 拒单（推迟开仓）。
     /// </summary>
     internal static RiskCheckResult? EvaluateFundingGuard(
-        string instrumentSymbol, BinancePremiumIndexResponse premiumIndex, OrderSide side,
+        string instrumentSymbol, VenueDerivativesQuote quote, OrderSide side,
         RiskConfig config, DateTime utcNow)
     {
-        if (premiumIndex.NextFundingTime <= 0)
+        // 场所没有给出下次结算时间或费率：无从判定，放行
+        if (quote.NextFundingTime is not { } nextFundingTime || quote.FundingRatePercent is not { } fundingRatePercent)
             return null;
 
-        var nextFundingTime = DateTimeOffset.FromUnixTimeMilliseconds(premiumIndex.NextFundingTime).UtcDateTime;
-        var minutesToFunding = (nextFundingTime - utcNow).TotalMinutes;
+        var minutesToFunding = (nextFundingTime.UtcDateTime - utcNow).TotalMinutes;
         if (minutesToFunding < 0 || minutesToFunding > config.FundingRateGuardMinutes)
             return null;
 
-        var fundingRatePercent = premiumIndex.LastFundingRate * 100m;
         if (Math.Abs(fundingRatePercent) < config.FundingRateTolerancePercent)
             return null;
 
@@ -456,7 +481,7 @@ public class RiskManager(
         return new RiskCheckResult
         {
             Deferred = true,
-            Reason = $"{instrumentSymbol} 距资金结算仅 {minutesToFunding:F0} 分钟，"
+            Reason = $"{quote.Venue} {instrumentSymbol} 距资金结算仅 {minutesToFunding:F0} 分钟，"
                 + $"当前费率 {fundingRatePercent:F4}% 对本次{SafeSideName(side)}方向不利，已推迟开仓"
         };
 

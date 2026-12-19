@@ -1,19 +1,169 @@
+using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Rag;
+using MarketAssistant.Rag.Services;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.VectorData;
+using Moq;
 
 namespace TestMarketAssistant.Vectors.Evaluation;
 
-/// <summary>
-/// P1-04 RAG 离线评估最小集（纯内存余弦，不依赖 API 密钥与向量库后端）：
-/// 用确定性哈希假嵌入验证"距离语义 + 检索夹具阈值"，作为策略改动的可重复尺子。
-/// 真实嵌入模型 + SQLiteVec 后端的端到端方向由带 JINA_API_KEY 的集成测试覆盖。
-/// </summary>
 [TestClass]
+[TestCategory("Evaluation")]
 public class RagOfflineEvaluationTest
 {
+    private const string CollectionName = "offline";
+    private const string Report = "fixture://maotai";
+    private const string Peer = "fixture://peer";
+    private const string Query = "贵州茅台 净利润";
+    private const string PriceQuery = "贵州茅台 股价";
+    private const string MissingSource = "fixture://weather";
+    private const string MissingChunk = "forecast";
+
+    private readonly Mock<IEmbeddingGenerator<string, Embedding<float>>> _generator = new();
+    private readonly Mock<VectorStoreCollection<string, TextParagraph>> _collection = new();
+    private readonly List<TextParagraph> _rows = [];
+    private readonly RetrievalOrchestrator _retrieval;
+
+    public RagOfflineEvaluationTest()
+    {
+        _generator.Setup(g => g.GenerateAsync(It.IsAny<IEnumerable<string>>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> queries, EmbeddingGenerationOptions? _, CancellationToken _) =>
+                new GeneratedEmbeddings<Embedding<float>>(queries.Select(query => new Embedding<float>(
+                    query.StartsWith(PriceQuery, StringComparison.Ordinal) ? new[] { 0f, 1f } : new[] { 1f, 0f }))));
+        _collection.Setup(c => c.SearchAsync(It.IsAny<ReadOnlyMemory<float>>(), It.IsAny<int>(),
+                It.IsAny<VectorSearchOptions<TextParagraph>>(), It.IsAny<CancellationToken>()))
+            .Returns((ReadOnlyMemory<float> vector, int top, VectorSearchOptions<TextParagraph> _, CancellationToken _) =>
+                SearchFixtureAsync(vector, top));
+        _collection.Setup(c => c.DeleteAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<string> keys, CancellationToken _) => _rows.RemoveAll(row => keys.Contains(row.Key)));
+        var store = new Mock<VectorStore>();
+        store.Setup(s => s.GetCollection<string, TextParagraph>(CollectionName, null)).Returns(_collection.Object);
+        _retrieval = new RetrievalOrchestrator(
+            new QueryRewriteService(NullLogger<QueryRewriteService>.Instance),
+            new RerankerService(NullLogger<RerankerService>.Instance),
+            new ContextExpansionService(), store.Object, Mock.Of<IEmbeddingFactory>(f => f.Create() == _generator.Object),
+            NullLogger<RetrievalOrchestrator>.Instance);
+    }
+
+    private async IAsyncEnumerable<VectorSearchResult<TextParagraph>> SearchFixtureAsync(ReadOnlyMemory<float> vector, int top)
+    {
+        foreach (var hit in _rows
+            .Select(row => new VectorSearchResult<TextParagraph>(row, CosineDistance(vector.Span, row.TextEmbedding.Vector.Span)))
+            .OrderBy(hit => hit.Score)
+            .Take(top))
+        {
+            yield return hit;
+        }
+    }
+
+    private void Seed()
+    {
+        // In vector order the peer wins; the production reranker must promote the exact text match.
+        var rows = new (string Source, string Id, int Order, string Text, float[] Vector)[]
+        {
+            (Peer, "profit", 0, "同行企业 财务摘要", [1, 0]),
+            (Report, "profit", 1, "贵州茅台 净利润 747亿", [1, 0.1f]),
+            (Report, "price", 0, "贵州茅台 股价 1700元", [0, 1])
+        };
+        foreach (var (source, id, order, text, vector) in rows)
+        {
+            _rows.Add(new TextParagraph
+            {
+                Key = $"{source}/{id}",
+                DocumentUri = source,
+                ParagraphId = id,
+                Order = order,
+                Text = text,
+                TextEmbedding = new(vector)
+            });
+        }
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_Reranking_SelectsExpectedSourceAndChunk()
+    {
+        Seed();
+        var hit = Assert.ContainsSingle(await _retrieval.RetrieveAsync(Query, CollectionName, top: 1));
+        Assert.AreEqual(Report, hit.Link);
+        Assert.AreEqual("profit", hit.Name);
+        Assert.Contains("747亿", hit.Value);
+        Assert.Contains("1700元", hit.Value);
+        Assert.DoesNotContain("同行企业", hit.Value);
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_EmptyCollection_ReturnsNoHits()
+    {
+        Assert.IsEmpty(await _retrieval.RetrieveAsync(Query, CollectionName));
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_Miss_DoesNotReturnExpectedSourceAndChunk()
+    {
+        Seed();
+        var hits = await _retrieval.RetrieveAsync("天气预报", CollectionName, top: 1);
+        Assert.IsNotEmpty(hits);
+        Assert.IsFalse(hits.Any(hit => hit.Link == MissingSource && hit.Name == MissingChunk),
+            "The deterministic fixture has no matching source/chunk for this query.");
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_EmptyEmbeddingBatch_ThrowsInsteadOfMiss()
+    {
+        _generator.Setup(g => g.GenerateAsync(It.IsAny<IEnumerable<string>>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GeneratedEmbeddings<Embedding<float>>());
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _retrieval.RetrieveAsync(Query, CollectionName));
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_IncompleteEmbeddingBatch_ThrowsInsteadOfMiss()
+    {
+        _generator.Setup(g => g.GenerateAsync(It.IsAny<IEnumerable<string>>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GeneratedEmbeddings<Embedding<float>>([new Embedding<float>(new float[] { 1, 0 })]));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _retrieval.RetrieveAsync("股票", CollectionName));
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_EmbeddingFailure_PropagatesInsteadOfMiss()
+    {
+        var error = new InvalidOperationException("offline embedding failure");
+        _generator.Setup(g => g.GenerateAsync(It.IsAny<IEnumerable<string>>(), null, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(error);
+        Assert.AreSame(error, await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => _retrieval.RetrieveAsync(Query, CollectionName)));
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_AllVectorSearchesFail_ThrowsInsteadOfMiss()
+    {
+        Seed();
+        var failure = new InvalidOperationException("offline vector search failure");
+        _collection.Setup(c => c.SearchAsync(It.IsAny<ReadOnlyMemory<float>>(), It.IsAny<int>(),
+                It.IsAny<VectorSearchOptions<TextParagraph>>(), It.IsAny<CancellationToken>()))
+            .Throws(failure);
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => _retrieval.RetrieveAsync(Query, CollectionName));
+        Assert.AreSame(failure, error.InnerException);
+    }
+
+    [TestMethod]
+    public async Task RetrieveAsync_DeletedDocument_ExcludesAllChunksAndKeepsPeer()
+    {
+        Seed();
+        var before = await _retrieval.RetrieveAsync(Query, CollectionName);
+        Assert.HasCount(2, before.Where(hit => hit.Link == Report).ToArray());
+        await _collection.Object.DeleteAsync([$"{Report}/profit", $"{Report}/price"]);
+        var survivor = Assert.ContainsSingle(await _retrieval.RetrieveAsync(Query, CollectionName));
+        Assert.AreEqual(Peer, survivor.Link);
+        Assert.AreEqual("profit", survivor.Name);
+        Assert.AreEqual("同行企业 财务摘要", survivor.Value);
+    }
+
     /// <summary>确定性假嵌入：词袋符号哈希到 1024 维并归一化。相同文本必得相同向量。</summary>
     private static float[] Embed(string input)
     {
-        const int dim = 1024;
+        const int dim = RagConstants.EmbeddingDimension;
         var vec = new float[dim];
         var tokens = input.ToLowerInvariant()
             .Split([' ', ',', '，', '。', '、', ';', '；', ':', '：', '?', '？', '!'], StringSplitOptions.RemoveEmptyEntries);
@@ -35,7 +185,7 @@ public class RagOfflineEvaluationTest
         return vec;
     }
 
-    private static float CosineDistance(float[] a, float[] b)
+    private static float CosineDistance(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
         float dot = 0, na = 0, nb = 0;
         for (var i = 0; i < a.Length; i++)
@@ -50,7 +200,6 @@ public class RagOfflineEvaluationTest
     }
 
     [TestMethod]
-    [TestCategory("Evaluation")]
     public void DistanceSemantics_RelevantDoc_ShouldHaveSmallestDistance()
     {
         var docs = new (string Key, string Text)[]
@@ -74,7 +223,6 @@ public class RagOfflineEvaluationTest
     }
 
     [TestMethod]
-    [TestCategory("Evaluation")]
     public void RecallAt1_OverFixtureSet_ShouldMeetThreshold()
     {
         var corpus = new (string Key, string Text)[]

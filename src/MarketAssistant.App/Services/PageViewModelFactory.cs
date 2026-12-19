@@ -1,5 +1,4 @@
 using MarketAssistant.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketAssistant.Services;
 
@@ -12,6 +11,9 @@ public sealed class PageViewModelFactory(IServiceProvider serviceProvider) : IPa
 
     public T Create<T>() where T : ViewModelBase
         => _serviceProvider.GetRequiredService<T>();
+
+    public T Create<T>(params object[] arguments) where T : ViewModelBase
+        => ActivatorUtilities.CreateInstance<T>(_serviceProvider, arguments);
 
     public ViewModelBase Create(Type viewModelType)
         => (ViewModelBase)_serviceProvider.GetRequiredService(viewModelType);

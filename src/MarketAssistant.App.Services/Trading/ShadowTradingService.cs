@@ -1,5 +1,4 @@
 using System.Globalization;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Trading.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -126,7 +125,7 @@ public class ShadowTradingService(
         var conditions = new List<string> { "environment = @environment" };
         var parameters = new List<SqliteParameter>
         {
-            new("@environment", dataService.CurrentEnvironmentKey)
+            new("@environment", dataService.EnvironmentKey)
         };
 
         if (!string.IsNullOrEmpty(strategyId))
@@ -180,7 +179,7 @@ public class ShadowTradingService(
             VALUES (@id, @environment, @strategyId, @symbol, @side, @quantity, @price, @fee, @pnl, @closed, @createdAt)
             """;
         cmd.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("N"));
-        cmd.Parameters.AddWithValue("@environment", dataService.CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", dataService.EnvironmentKey);
         cmd.Parameters.AddWithValue("@strategyId", trade.StrategyId);
         cmd.Parameters.AddWithValue("@symbol", trade.Symbol);
         cmd.Parameters.AddWithValue("@side", (int)trade.Side);
@@ -204,7 +203,7 @@ public class ShadowTradingService(
               AND price = @price AND created_at = @createdAt
             """;
         cmd.Parameters.AddWithValue("@closed", closedQuantity.ToString(CultureInfo.InvariantCulture));
-        cmd.Parameters.AddWithValue("@environment", dataService.CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", dataService.EnvironmentKey);
         cmd.Parameters.AddWithValue("@strategyId", buy.StrategyId);
         cmd.Parameters.AddWithValue("@symbol", buy.Symbol);
         cmd.Parameters.AddWithValue("@side", (int)buy.Side);

@@ -1,0 +1,125 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="900"
+             x:Class="MarketAssistant.Views.Pages.WatchAddressPageView"
+             x:DataType="vm:WatchAddressPageViewModel">
+
+    <!-- 二级页面「监控地址」（从交易台页签栏右侧或资产总览页首进入）：添加与删除只读监控地址。
+         页面级外边距由本页提供（二级页面拿不到交易台的 PagePadding）；返回条上的标题由主窗口渲染。 -->
+    <Panel>
+        <ScrollViewer Padding="{StaticResource PagePadding}">
+            <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                        IsVisible="{Binding ShowContent}">
+
+                <StackPanel Spacing="{StaticResource TinySpacing}">
+                    <TextBlock Classes="card-title" Text="监控地址"/>
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="只读：只查询地址的公开余额，不需要也不会保存任何私钥或助记词。查询经公共节点完成，节点方能看到你的 IP 与被查询的地址。EVM 地址只统计原生币、主流稳定币，以及你自选的链上代币——要在某个地址下看到某个代币，请先把它加入自选；Solana 与比特币地址读取全部余额；波场地址只统计 TRX、USDT、USDC 的可用余额（不含质押中的 TRX）。返回资产总览时将重新读取这些地址的余额。"/>
+                </StackPanel>
+
+                <!-- ===== 添加监控地址 ===== -->
+                <controls:CardView Header="添加监控地址">
+                    <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                        <Grid ColumnDefinitions="*,3*,1.5*,Auto" ColumnSpacing="{StaticResource GridGutter}">
+                            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="链" Classes="form-label"/>
+                                <ComboBox ItemsSource="{Binding ChainOptions}"
+                                          SelectedItem="{Binding SelectedChain}"
+                                          MaxDropDownHeight="{StaticResource DropDownMaxHeight}"
+                                          MinHeight="{StaticResource InputHeight}"
+                                          HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ChainOption">
+                                            <TextBlock Text="{Binding Name}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="钱包地址" Classes="form-label"/>
+                                <TextBox Text="{Binding WatchAddress}"
+                                         PlaceholderText="EVM 的 0x 地址、Solana 地址、波场地址或比特币地址"
+                                         MinHeight="{StaticResource InputHeight}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="标签（可不填）" Classes="form-label"/>
+                                <TextBox Text="{Binding WatchLabel}"
+                                         PlaceholderText="如 冷钱包"
+                                         MinHeight="{StaticResource InputHeight}"/>
+                            </StackPanel>
+                            <Button Grid.Column="3"
+                                    Classes="btn-secondary"
+                                    Content="添加地址"
+                                    Command="{Binding AddWatchAddressCommand}"
+                                    MinWidth="{StaticResource MediumButtonMinWidth}"
+                                    VerticalAlignment="Bottom"/>
+                        </Grid>
+                        <TextBlock Classes="form-error"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding WatchError}"
+                                   IsVisible="{Binding WatchError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                </controls:CardView>
+
+                <!-- ===== 已监控地址 ===== -->
+                <controls:CardView Header="已监控地址">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Classes="caption"
+                                   Text="还没有监控地址，在上方添加后返回资产总览即可看到余额。"
+                                   IsVisible="{Binding !HasAddresses}"/>
+                        <ItemsControl ItemsSource="{Binding Addresses}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:WatchAddressRow">
+                                    <Border Background="{DynamicResource ItemBackgroundBrush}"
+                                            CornerRadius="{StaticResource CardCornerRadius}"
+                                            Padding="{StaticResource DefaultPadding}"
+                                            Margin="{StaticResource SmallBottomMargin}">
+                                        <Grid ColumnDefinitions="Auto,*,Auto"
+                                              ColumnSpacing="{StaticResource DefaultSpacing}">
+                                            <controls:StatusTag Grid.Column="0"
+                                                                Text="{Binding ChainName}"
+                                                                VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1"
+                                                        Spacing="{StaticResource TinySpacing}"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Classes="body-sm"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding Name}"
+                                                           ToolTip.Tip="{Binding AddressText}"/>
+                                                <TextBlock Classes="caption"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding LabelText}"
+                                                           ToolTip.Tip="{Binding LabelText}"
+                                                           IsVisible="{Binding LabelText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="2"
+                                                    Classes="btn-icon-sm"
+                                                    Command="{Binding $parent[UserControl].((vm:WatchAddressPageViewModel)DataContext).RemoveWatchAddressCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip.Tip="删除这个监控地址">
+                                                <PathIcon Data="{StaticResource TrashIcon}"
+                                                          Width="{StaticResource TinyIconSize}"
+                                                          Height="{StaticResource TinyIconSize}"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </controls:CardView>
+            </StackPanel>
+        </ScrollViewer>
+
+        <controls:StateOverlayView State="{Binding OverlayState}"
+                                   Message="{Binding OverlayMessage}"
+                                   RetryCommand="{Binding RetryCommand}"
+                                   RetryText="重新加载"/>
+    </Panel>
+</UserControl>

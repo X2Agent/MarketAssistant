@@ -1,16 +1,12 @@
-using System.Globalization;
-using System.Text.Json;
 using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.AlertCenter;
-using MarketAssistant.Applications.Charts.Models;
+using MarketAssistant.Applications.ChainTokens;
 using MarketAssistant.DataProviders;
 using MarketAssistant.DataProviders.AShare;
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Services.Settings;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using static MarketAssistant.Infrastructure.Core.CryptoSymbolConverter;
-using static MarketAssistant.Infrastructure.Core.StockSymbolConverter;
 
 namespace MarketAssistant.Applications.PriceAlert;
 
@@ -18,14 +14,19 @@ namespace MarketAssistant.Applications.PriceAlert;
 /// 价格预警服务，监听 WebSocket 价格并触发通知。
 /// 持久化通过 SQLite（market.db）实现，规则在启动时异步加载到内存。
 /// </summary>
-public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDisposable
+public sealed partial class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDisposable
 {
     private static readonly TimeSpan ASharePollingInterval = TimeSpan.FromSeconds(20);
+
+    /// <summary>链上代币无推送：按 DEX 报价轮询。与实时行情服务共用 10 秒报价缓存，30 秒一轮不增加额外请求压力。</summary>
+    private static readonly TimeSpan DefaultChainTokenPollingInterval = TimeSpan.FromSeconds(30);
 
     private readonly BinanceWebSocketService _wsService;
     private readonly IAlertCenterService _alertCenterService;
     private readonly IUserSettingService _userSettingService;
     private readonly ClsQuoteClient _clsClient;
+    private readonly ChainTokenMarketService _chainTokenMarketService;
+    private readonly TimeSpan _chainTokenPollingInterval;
     private readonly AlertRuleSymbolResolver _symbolResolver;
 
     private readonly object _syncRoot = new();
@@ -35,6 +36,7 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
     private readonly CancellationTokenSource _pollingCts = new();
     private readonly SemaphoreSlim _subscriptionLock = new(1, 1);
     private Task? _pollingTask;
+    private Task? _chainTokenPollingTask;
     private Task? _subscriptionTask;
 
     /// <summary>
@@ -61,19 +63,25 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
         IAlertCenterService alertCenterService,
         IUserSettingService userSettingService,
         ClsQuoteClient clsClient,
+        ChainTokenMarketService chainTokenMarketService,
         AlertRuleSymbolResolver symbolResolver,
-        ILogger<PriceAlertService> logger)
-        : base(logger)
+        ILogger<PriceAlertService> logger,
+        string? dbPath = null,
+        TimeSpan? chainTokenPollingInterval = null)
+        : base(logger, dbPath)
     {
         _wsService = wsService;
         _alertCenterService = alertCenterService;
         _userSettingService = userSettingService;
         _clsClient = clsClient;
+        _chainTokenMarketService = chainTokenMarketService;
+        _chainTokenPollingInterval = chainTokenPollingInterval ?? DefaultChainTokenPollingInterval;
         _symbolResolver = symbolResolver;
 
         _wsService.PriceUpdated += OnCryptoPriceUpdated;
         WeakReferenceMessenger.Default.Register<AssetFavoritesChanged>(this, OnFavoritesChanged);
         _pollingTask = Task.Run(() => PollASharePricesAsync(_pollingCts.Token));
+        _chainTokenPollingTask = Task.Run(() => PollChainTokenPricesAsync(_pollingCts.Token));
     }
 
     private void OnFavoritesChanged(object recipient, AssetFavoritesChanged message)
@@ -116,89 +124,16 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
     private Task EnsureServiceInitializedAsync(CancellationToken cancellationToken) =>
         InitializeAsync(cancellationToken);
 
-    protected override async Task InitializeDatabaseAsync()
-    {
-        await using var conn = await OpenConnectionAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            CREATE TABLE IF NOT EXISTS price_alert_rules (
-                id TEXT PRIMARY KEY,
-                asset_code TEXT NOT NULL,
-                asset_name TEXT NOT NULL,
-                market_type INTEGER NOT NULL,
-                condition INTEGER NOT NULL,
-                target_price REAL NOT NULL,
-                is_one_time INTEGER NOT NULL DEFAULT 0,
-                triggered INTEGER NOT NULL DEFAULT 0,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL,
-                max_trigger_count INTEGER NOT NULL DEFAULT 0,
-                confirm_ticks INTEGER NOT NULL DEFAULT 0,
-                confirm_seconds INTEGER NOT NULL DEFAULT 0,
-                cooldown_minutes INTEGER NOT NULL DEFAULT 0,
-                trading_impact INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_alert_mt ON price_alert_rules(market_type);
-            CREATE INDEX IF NOT EXISTS idx_alert_enabled ON price_alert_rules(enabled, market_type);
-            """;
-        await cmd.ExecuteNonQueryAsync();
-
-        // 兼容旧库：早期版本没有 is_one_time 列，此处补齐，旧规则默认按持续告警处理
-        await using var checkCmd = conn.CreateCommand();
-        checkCmd.CommandText = "PRAGMA table_info(price_alert_rules)";
-        await using var reader = await checkCmd.ExecuteReaderAsync();
-        var hasOneTimeColumn = false;
-        while (await reader.ReadAsync())
-        {
-            if (string.Equals(reader.GetString(1), "is_one_time", StringComparison.OrdinalIgnoreCase))
-            {
-                hasOneTimeColumn = true;
-                break;
-            }
-        }
-
-        if (!hasOneTimeColumn)
-        {
-            await using var alterCmd = conn.CreateCommand();
-            alterCmd.CommandText = "ALTER TABLE price_alert_rules ADD COLUMN is_one_time INTEGER NOT NULL DEFAULT 0";
-            await alterCmd.ExecuteNonQueryAsync();
-        }
-
-        // 新增列迁移：max_trigger_count / confirm_ticks / confirm_seconds / cooldown_minutes / trading_impact
-        // 规则作用域（单标的/自选股批量）与指标规则所用 K 线周期
-        var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await using var columnsCmd = conn.CreateCommand();
-        columnsCmd.CommandText = "PRAGMA table_info(price_alert_rules)";
-        await using (var columnsReader = await columnsCmd.ExecuteReaderAsync())
-        {
-            while (await columnsReader.ReadAsync())
-                existingColumns.Add(columnsReader.GetString(1));
-        }
-
-        var migrations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["max_trigger_count"] = "ALTER TABLE price_alert_rules ADD COLUMN max_trigger_count INTEGER NOT NULL DEFAULT 0",
-            ["confirm_ticks"] = "ALTER TABLE price_alert_rules ADD COLUMN confirm_ticks INTEGER NOT NULL DEFAULT 0",
-            ["confirm_seconds"] = "ALTER TABLE price_alert_rules ADD COLUMN confirm_seconds INTEGER NOT NULL DEFAULT 0",
-            ["cooldown_minutes"] = "ALTER TABLE price_alert_rules ADD COLUMN cooldown_minutes INTEGER NOT NULL DEFAULT 0",
-            ["trading_impact"] = "ALTER TABLE price_alert_rules ADD COLUMN trading_impact INTEGER NOT NULL DEFAULT 0",
-            ["scope"] = "ALTER TABLE price_alert_rules ADD COLUMN scope INTEGER NOT NULL DEFAULT 0",
-            ["kline_type"] = "ALTER TABLE price_alert_rules ADD COLUMN kline_type INTEGER NOT NULL DEFAULT 2"
-        };
-
-        foreach (var (column, alterSql) in migrations)
-        {
-            if (existingColumns.Contains(column))
-                continue;
-
-            await using var alterCmd = conn.CreateCommand();
-            alterCmd.CommandText = alterSql;
-            await alterCmd.ExecuteNonQueryAsync();
-        }
-    }
-
     public async Task AddRuleAsync(PriceAlertRule rule, CancellationToken cancellationToken = default)
     {
+        // 链上代币的 K 线来自限速的 GeckoTerminal，撑不住周期性指标评估：创建入口一次性拒绝
+        if (rule.IsIndicatorCondition && CryptoAssetRef.IsChainToken(rule.AssetCode))
+            throw new FriendlyException("链上代币暂不支持指标类告警（量比、MACD、RSI、KDJ、布林、均线），请改用价格或涨跌幅条件");
+
+        // 轮询取到的报价按规范键索引（EVM 地址小写、链名归一）；规则里存成别的写法（如校验和大小写、eth:）会永远匹配不上而静默不告警，入口一次归一
+        if (CryptoAssetRef.IsChainToken(rule.AssetCode))
+            rule.AssetCode = CryptoAssetRef.Parse(rule.AssetCode).Key;
+
         await EnsureServiceInitializedAsync(cancellationToken);
         await EnsureInitializedAsync(InitializeDatabaseAsync);
         await using var conn = await OpenConnectionAsync(cancellationToken);
@@ -230,6 +165,99 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
         {
             _rules.Add(rule);
         }
+
+        RulesChanged?.Invoke();
+        QueueCryptoSubscriptionRefresh();
+    }
+
+    /// <summary>
+    /// 原地更新规则配置：保留 Id、CreatedAt 与启停状态，历史告警与规则的关联不因改阈值而断裂。
+    /// 条件已变，触发状态复位重新评估；旧配置为确认级时先按旧标题释放联动门，避免门按新标题永远解不开。
+    /// </summary>
+    public async Task UpdateRuleAsync(PriceAlertRule updated, CancellationToken cancellationToken = default)
+    {
+        if (updated.IsIndicatorCondition && CryptoAssetRef.IsChainToken(updated.AssetCode))
+            throw new FriendlyException("链上代币暂不支持指标类告警（量比、MACD、RSI、KDJ、布林、均线），请改用价格或涨跌幅条件");
+
+        if (CryptoAssetRef.IsChainToken(updated.AssetCode))
+            updated.AssetCode = CryptoAssetRef.Parse(updated.AssetCode).Key;
+
+        await EnsureServiceInitializedAsync(cancellationToken);
+
+        PriceAlertRule? existing;
+        lock (_syncRoot)
+        {
+            existing = _rules.FirstOrDefault(r => r.Id == updated.Id);
+        }
+
+        if (existing == null)
+            return;
+
+        // 旧配置快照：联动门按旧标题登记，释放必须用旧配置拼标题
+        var oldSnapshot = new PriceAlertRule
+        {
+            Id = existing.Id,
+            AssetCode = existing.AssetCode,
+            AssetName = existing.AssetName,
+            MarketType = existing.MarketType,
+            Condition = existing.Condition,
+            TargetPrice = existing.TargetPrice,
+            Scope = existing.Scope,
+            KLineType = existing.KLineType,
+            TradingImpact = existing.TradingImpact
+        };
+
+        await EnsureInitializedAsync(InitializeDatabaseAsync);
+        await using var conn = await OpenConnectionAsync(cancellationToken);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE price_alert_rules
+            SET asset_code = @assetCode, asset_name = @assetName, market_type = @marketType,
+                condition = @condition, target_price = @targetPrice, is_one_time = @isOneTime,
+                triggered = 0, max_trigger_count = @maxTriggerCount, confirm_ticks = @confirmTicks,
+                confirm_seconds = @confirmSeconds, cooldown_minutes = @cooldownMinutes,
+                trading_impact = @tradingImpact, scope = @scope, kline_type = @klineType
+            WHERE id = @id
+            """;
+        cmd.Parameters.AddWithValue("@id", updated.Id);
+        cmd.Parameters.AddWithValue("@assetCode", updated.AssetCode);
+        cmd.Parameters.AddWithValue("@assetName", updated.AssetName);
+        cmd.Parameters.AddWithValue("@marketType", (int)updated.MarketType);
+        cmd.Parameters.AddWithValue("@condition", (int)updated.Condition);
+        cmd.Parameters.AddWithValue("@targetPrice", (double)updated.TargetPrice);
+        cmd.Parameters.AddWithValue("@isOneTime", updated.IsOneTime ? 1 : 0);
+        cmd.Parameters.AddWithValue("@maxTriggerCount", updated.MaxTriggerCount);
+        cmd.Parameters.AddWithValue("@confirmTicks", updated.ConfirmTicks);
+        cmd.Parameters.AddWithValue("@confirmSeconds", updated.ConfirmSeconds);
+        cmd.Parameters.AddWithValue("@cooldownMinutes", updated.CooldownMinutes);
+        cmd.Parameters.AddWithValue("@tradingImpact", (int)updated.TradingImpact);
+        cmd.Parameters.AddWithValue("@scope", (int)updated.Scope);
+        cmd.Parameters.AddWithValue("@klineType", (int)updated.KLineType);
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+
+        lock (_syncRoot)
+        {
+            existing.AssetCode = updated.AssetCode;
+            existing.AssetName = updated.AssetName;
+            existing.MarketType = updated.MarketType;
+            existing.Condition = updated.Condition;
+            existing.TargetPrice = updated.TargetPrice;
+            existing.IsOneTime = updated.IsOneTime;
+            existing.MaxTriggerCount = updated.MaxTriggerCount;
+            existing.ConfirmTicks = updated.ConfirmTicks;
+            existing.ConfirmSeconds = updated.ConfirmSeconds;
+            existing.CooldownMinutes = updated.CooldownMinutes;
+            existing.TradingImpact = updated.TradingImpact;
+            existing.Scope = updated.Scope;
+            existing.KLineType = updated.KLineType;
+            existing.Triggered = false;
+        }
+
+        // 配置已变：批量规则的符号运行时副本按旧配置生成，全部作废重建
+        var removedScoped = RemoveScopedRuleStates(updated.Id);
+
+        if (oldSnapshot.TradingImpact == AlertTradingImpact.RequireConfirmation)
+            await ClearRuleTradingGatesAsync(oldSnapshot, removedScoped);
 
         RulesChanged?.Invoke();
         QueueCryptoSubscriptionRefresh();
@@ -319,9 +347,10 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
         List<PriceAlertRule> priceRules;
         lock (_syncRoot)
         {
-            // 指标类规则由 IndicatorAlertEvaluator 周期评估，不走价格 tick 路径
+            // 指标类规则由 IndicatorAlertEvaluator 周期评估，不走价格 tick 路径；链上代币由 DEX 轮询评估，不是币安交易对
             priceRules = [.. _rules.Where(r =>
-                r.MarketType == MarketType.Crypto && r.Enabled && !r.IsIndicatorCondition)];
+                r.MarketType == MarketType.Crypto && r.Enabled && !r.IsIndicatorCondition
+                && !CryptoAssetRef.IsChainToken(r.AssetCode))];
         }
 
         foreach (var rule in priceRules)
@@ -414,120 +443,6 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
         }
 
         await RaiseAlertClearedSafeAsync(rule);
-    }
-
-    private async Task PollASharePricesAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(ASharePollingInterval);
-            while (await timer.WaitForNextTickAsync(cancellationToken))
-            {
-                List<PriceAlertRule> rules;
-                lock (_syncRoot)
-                {
-                    // 指标类规则由 IndicatorAlertEvaluator 周期评估，不走轮询路径
-                    rules = [.. _rules.Where(r =>
-                        r.MarketType == MarketType.AShare && r.Enabled && !r.IsIndicatorCondition)];
-                }
-
-                // 非交易时段仅评估确认级规则：休市行情无变化，普通规则反复触发无行动价值且浪费轮询请求；
-                // 确认级规则映射为 Critical 告警，需保证交易联动门及时登记（弹窗静默由告警中心统一处理）
-                if (!AShareTradingHours.IsTradingSession())
-                    rules = [.. rules.Where(r => r.TradingImpact == AlertTradingImpact.RequireConfirmation)];
-
-                if (rules.Count == 0)
-                    continue;
-
-                // 自选股批量规则在此展开为 (规则, 符号) 对；单标的规则取其 AssetCode
-                var evaluations = new List<(PriceAlertRule Rule, string Symbol)>();
-                foreach (var rule in rules)
-                {
-                    if (rule.Scope != AlertScope.Watchlist)
-                    {
-                        evaluations.Add((rule, rule.AssetCode));
-                        continue;
-                    }
-
-                    try
-                    {
-                        var symbols = await _symbolResolver.ResolveWatchlistSymbolsAsync(
-                            MarketType.AShare, cancellationToken).ConfigureAwait(false);
-                        evaluations.AddRange(symbols.Select(symbol => (rule, symbol)));
-                    }
-                    catch (Exception ex)
-                    {
-                        // 自选股查询失败按规则隔离：跳过该规则本轮评估，不影响其它规则
-                        Logger.LogWarning(ex, "展开自选股告警规则失败，本轮跳过: {RuleId}", rule.Id);
-                    }
-                }
-
-                foreach (var (rule, symbol) in evaluations)
-                {
-                    try
-                    {
-                        var quote = await GetAShareLatestQuoteAsync(symbol, cancellationToken);
-                        if (quote is not null)
-                        {
-                            if (rule.Scope == AlertScope.Watchlist)
-                                EvaluateScopedPriceRule(rule, symbol, quote.Value.Price, quote.Value.ChangePercent);
-                            else
-                                UpdateRuleQuoteAndEvaluate(rule.Id, quote.Value.Price, quote.Value.ChangePercent);
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        // 行情获取失败按标的隔离：跳过该标的本轮评估，不影响其它标的与后续轮次
-                        Logger.LogWarning(ex, "获取 {Symbol} 行情失败，本轮跳过该标的的预警评估", symbol);
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "A股预警轮询异常");
-        }
-    }
-
-    /// <summary>
-    /// 获取A股实时行情（财联社 CLS 行情接口，与搜索/详情数据源一致）。
-    /// 注意 CLS 的 change 为小数比率（如 -0.0082 表示 -0.82%）。
-    /// </summary>
-    private async Task<(decimal Price, decimal? ChangePercent)?> GetAShareLatestQuoteAsync(string assetCode, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var clsCode = ToClsFormat(assetCode);
-            if (string.IsNullOrWhiteSpace(clsCode))
-                return null;
-
-            // HTTP 访问与容错解析由 ClsQuoteClient 负责
-            var data = await _clsClient.GetStockQuoteAsync(clsCode, "last_px,change", cancellationToken);
-            // 非正价格（停牌/无成交/数据缺失，CLS 以 null 或 0 表达）一律拒绝参与预警评估，
-            // 否则 0 恒小于正目标价会对停牌股持续误报"跌破"
-            if (data is null || data.LastPrice is not { } lastPrice || lastPrice <= 0)
-                return null;
-
-            decimal? changePercent = data.Change is { } change && change != 0 ? change * 100 : null;
-
-            return (lastPrice, changePercent);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // 数据源故障上抛，由调用方按标的隔离；与上方停牌/无报价的 null 语义区分
-            throw new FriendlyException($"获取 {assetCode} A股行情失败", ex);
-        }
     }
 
     private void UpdateRuleQuoteAndEvaluate(string ruleId, decimal lastPrice, decimal? changePercent = null)
@@ -640,299 +555,4 @@ public sealed class PriceAlertService : SqliteServiceBase, IDisposable, IAsyncDi
         RulesChanged?.Invoke();
     }
 
-    /// <summary>确认级告警条件解除后释放交易联动门（fire-and-forget，异常仅记录）。</summary>
-    private async Task RaiseAlertClearedSafeAsync(PriceAlertRule rule)
-    {
-        try
-        {
-            await _alertCenterService.RaiseAlertClearedAsync(
-                AlertSource.PriceAlert, rule.MarketType, rule.AssetCode, BuildAlertTitle(rule));
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "解除价格告警交易联动失败: {RuleId}", rule.Id);
-        }
-    }
-
-    /// <summary>价格告警统一上报告警中心（fire-and-forget，异常仅记录，不阻断行情链路）。</summary>
-    private async Task RaiseAlertSafeAsync(
-        PriceAlertRule rule, decimal lastPrice, decimal? changePercent, AlertRuleMetric? metric = null)
-    {
-        try
-        {
-            await _alertCenterService.RaiseAlertAsync(new AlertEvent
-            {
-                MarketType = rule.MarketType,
-                Symbol = rule.AssetCode,
-                Level = rule.TradingImpact == AlertTradingImpact.RequireConfirmation
-                    ? AlertLevel.Critical
-                    : AlertLevel.Warning,
-                Source = AlertSource.PriceAlert,
-                Title = BuildAlertTitle(rule),
-                Content = metric != null
-                    ? BuildIndicatorAlertContent(rule, metric)
-                    : BuildAlertContent(rule, lastPrice, changePercent),
-                // 一次性规则触发即停用，不存在"持续触发中"状态，不登记交易联动门，
-                // 否则门随规则停用后永不释放，该标的 AI 信号会被永久强制人工确认
-                TradingImpact = rule.IsOneTime ? AlertTradingImpact.None : rule.TradingImpact
-            });
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "上报价格告警失败: {RuleId}", rule.Id);
-        }
-    }
-
-    private static string BuildAlertTitle(PriceAlertRule rule)
-    {
-        var conditionText = ConditionText(rule.Condition);
-        // 指标类条件中，交叉（金叉/死叉）与突破（布林上下轨）没有数值目标，标题只保留条件语义
-        if (rule.IsIndicatorCondition && !HasNumericTarget(rule.Condition))
-            return $"{rule.AssetName}({rule.AssetCode}) {conditionText}";
-
-        var targetText = rule.IsPercentCondition ? $"{rule.TargetPrice:N2}%" : rule.TargetPrice.ToString("N2");
-        return $"{rule.AssetName}({rule.AssetCode}) {conditionText} {targetText}";
-    }
-
-    /// <summary>指标条件是否携带数值目标（量比倍数 / RSI 阈值）。</summary>
-    private static bool HasNumericTarget(AlertCondition condition) => condition is
-        AlertCondition.VolumeRatioAbove or AlertCondition.RsiAbove or AlertCondition.RsiBelow;
-
-    private static string ConditionText(AlertCondition condition) => condition switch
-    {
-        AlertCondition.PriceAbove => "涨破",
-        AlertCondition.PriceBelow => "跌破",
-        AlertCondition.ChangePercentAbove => "涨幅超过",
-        AlertCondition.ChangePercentBelow => "跌幅超过",
-        AlertCondition.VolumeRatioAbove => "量比超过",
-        AlertCondition.MacdGoldenCross => "MACD金叉",
-        AlertCondition.MacdDeadCross => "MACD死叉",
-        AlertCondition.RsiAbove => "RSI超过",
-        AlertCondition.RsiBelow => "RSI低于",
-        AlertCondition.KdjGoldenCross => "KDJ金叉",
-        AlertCondition.KdjDeadCross => "KDJ死叉",
-        AlertCondition.BollUpperBreak => "突破布林上轨",
-        AlertCondition.BollLowerBreak => "跌破布林下轨",
-        AlertCondition.MaGoldenCross => "MA金叉",
-        AlertCondition.MaDeadCross => "MA死叉",
-        _ => "达到"
-    };
-
-    private static string BuildAlertContent(PriceAlertRule rule, decimal lastPrice, decimal? changePercent)
-    {
-        var valueText = rule.IsPercentCondition && changePercent.HasValue
-            ? $"{changePercent.Value:N2}%"
-            : lastPrice.ToString("N2");
-        return $"当前 {valueText}，已进入告警区间";
-    }
-
-    /// <summary>指标类告警内容：给出触发时的实际指标读数与所用 K 线周期。</summary>
-    private static string BuildIndicatorAlertContent(PriceAlertRule rule, AlertRuleMetric metric)
-    {
-        var period = rule.KLinePeriodText;
-        return rule.Condition switch
-        {
-            AlertCondition.VolumeRatioAbove =>
-                $"当前量比 {metric.VolumeRatio:N2}，已超过 {rule.TargetPrice:N2}（{period}）",
-            AlertCondition.RsiAbove =>
-                $"当前 RSI {metric.Rsi:N1}，已超过 {rule.TargetPrice:N0}（{period}）",
-            AlertCondition.RsiBelow =>
-                $"当前 RSI {metric.Rsi:N1}，已低于 {rule.TargetPrice:N0}（{period}）",
-            AlertCondition.MacdGoldenCross or AlertCondition.MacdDeadCross =>
-                $"MACD DIFF {metric.MacdDiff:N4} / DEA {metric.MacdDea:N4}（{period}）",
-            AlertCondition.KdjGoldenCross or AlertCondition.KdjDeadCross =>
-                $"KDJ K {metric.KdjK:N2} / D {metric.KdjD:N2}（{period}）",
-            AlertCondition.MaGoldenCross or AlertCondition.MaDeadCross =>
-                $"MA5 {metric.MaShort:N2} / MA10 {metric.MaLong:N2}（{period}）",
-            AlertCondition.BollUpperBreak =>
-                $"收盘 {metric.ClosePrice:N2} 突破布林上轨 {metric.BollUpper:N2}（{period}）",
-            AlertCondition.BollLowerBreak =>
-                $"收盘 {metric.ClosePrice:N2} 跌破布林下轨 {metric.BollLower:N2}（{period}）",
-            _ => $"指标条件已满足（{period}）"
-        };
-    }
-
-    private void QueueCryptoSubscriptionRefresh()
-    {
-        var nextTask = RefreshCryptoSubscriptionSafeAsync();
-        lock (_syncRoot)
-        {
-            _subscriptionTask = nextTask;
-        }
-    }
-
-    private async Task RefreshCryptoSubscriptionSafeAsync()
-    {
-        await _subscriptionLock.WaitAsync(_pollingCts.Token);
-        try
-        {
-            List<PriceAlertRule> cryptoRules;
-            lock (_syncRoot)
-            {
-                // 指标类规则不依赖 WS 价格推送（由周期评估器按 K 线取数），无需订阅
-                cryptoRules = [.. _rules.Where(r =>
-                    r.MarketType == MarketType.Crypto && r.Enabled && !r.IsIndicatorCondition)];
-            }
-
-            IReadOnlyList<string> symbols;
-            try
-            {
-                symbols = await _symbolResolver
-                    .ResolveAllSymbolsAsync(MarketType.Crypto, cryptoRules, _pollingCts.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                // 自选股展开失败时退化为仅订阅单标的规则：批量规则本轮无行情，
-                // 但绝不能让整个价格告警的 WS 订阅一起失败
-                Logger.LogWarning(ex, "展开自选股告警符号失败，本次仅订阅单标的规则");
-                symbols = [.. cryptoRules
-                    .Where(r => r.Scope != AlertScope.Watchlist)
-                    .Select(r => r.AssetCode)];
-            }
-
-            var binanceSymbols = symbols
-                .Select(symbol => ToBinanceFormat(symbol))
-                .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            await _wsService.SubscribeAsync(WebSocketSubscriberKeys.PriceAlerts, binanceSymbols);
-        }
-        catch (OperationCanceledException) when (_pollingCts.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "WebSocket 订阅失败，价格预警可能无法实时推送");
-        }
-        finally
-        {
-            _subscriptionLock.Release();
-        }
-    }
-
-    /// <summary>
-    /// 一次性告警触发后持久化停用状态，避免应用重启后规则再次生效。
-    /// </summary>
-    private async Task PersistRuleDisabledAsync(string ruleId)
-    {
-        try
-        {
-            await EnsureInitializedAsync(InitializeDatabaseAsync);
-            await using var conn = await OpenConnectionAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE price_alert_rules SET enabled = 0, triggered = 1 WHERE id = @id";
-            cmd.Parameters.AddWithValue("@id", ruleId);
-            await cmd.ExecuteNonQueryAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "持久化一次性预警停用状态失败: {RuleId}", ruleId);
-        }
-    }
-
-    private async Task LoadRulesAsync(CancellationToken cancellationToken = default)
-    {
-        // 加载失败向上传播：由 App 启动路径统一记录并通知用户，不得清空规则伪装成「零条规则」
-        await EnsureInitializedAsync(InitializeDatabaseAsync);
-        await using var conn = await OpenConnectionAsync(cancellationToken);
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT id, asset_code, asset_name, market_type, condition, target_price, is_one_time, triggered, enabled, created_at, max_trigger_count, confirm_ticks, confirm_seconds, cooldown_minutes, trading_impact, scope, kline_type
-            FROM price_alert_rules
-            """;
-
-        var allRules = new List<PriceAlertRule>();
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            allRules.Add(new PriceAlertRule
-            {
-                Id = reader.GetString(0),
-                AssetCode = reader.GetString(1),
-                AssetName = reader.GetString(2),
-                MarketType = (MarketType)reader.GetInt32(3),
-                Condition = (AlertCondition)reader.GetInt32(4),
-                TargetPrice = (decimal)reader.GetDouble(5),
-                IsOneTime = reader.GetInt32(6) != 0,
-                Triggered = false,
-                Enabled = reader.GetInt32(8) != 0,
-                CreatedAt = DateTime.Parse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-                MaxTriggerCount = reader.GetInt32(10),
-                ConfirmTicks = reader.GetInt32(11),
-                ConfirmSeconds = reader.GetInt32(12),
-                CooldownMinutes = reader.GetInt32(13),
-                TradingImpact = (AlertTradingImpact)reader.GetInt32(14),
-                Scope = (AlertScope)reader.GetInt32(15),
-                KLineType = (KLineType)reader.GetInt32(16)
-            });
-        }
-
-        lock (_syncRoot)
-        {
-            _rules = allRules;
-        }
-    }
-
-    /// <summary>
-    /// 异步释放：取消轮询并等待后台任务收尾，超时（5 秒）后不再等待；
-    /// OperationCanceledException 属正常取消路径，静默处理，其余异常记录后不重抛。
-    /// </summary>
-    public async ValueTask DisposeAsync()
-    {
-        WeakReferenceMessenger.Default.UnregisterAll(this);
-        _wsService.PriceUpdated -= OnCryptoPriceUpdated;
-        _ = _wsService.UnsubscribeAllAsync(WebSocketSubscriberKeys.PriceAlerts);
-        _pollingCts.Cancel();
-        try
-        {
-            await Task.WhenAll(_pollingTask ?? Task.CompletedTask, _subscriptionTask ?? Task.CompletedTask)
-                .WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (OperationCanceledException)
-        {
-            // 正常取消路径
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "价格预警服务后台任务清理异常（已忽略）");
-        }
-
-        _subscriptionLock.Dispose();
-        _pollingCts.Dispose();
-        GC.SuppressFinalize(this);
-    }
-
-    /// <summary>
-    /// 同步释放：与异步释放相同的清理逻辑，但不再向调用方重抛非取消异常，
-    /// 避免 Dispose 在应用退出时抛出导致终止流程失败。
-    /// </summary>
-    public void Dispose()
-    {
-        WeakReferenceMessenger.Default.UnregisterAll(this);
-        _wsService.PriceUpdated -= OnCryptoPriceUpdated;
-        _ = _wsService.UnsubscribeAllAsync(WebSocketSubscriberKeys.PriceAlerts);
-        _pollingCts.Cancel();
-        try
-        {
-            Task.WhenAll(_pollingTask ?? Task.CompletedTask, _subscriptionTask ?? Task.CompletedTask)
-                .Wait(TimeSpan.FromSeconds(5));
-        }
-        catch (AggregateException ex)
-        {
-            // 取消属正常路径；其余异常仅记录，不再重抛（同步 Dispose 中重抛会中断应用退出）
-            ex.Handle(e => e is OperationCanceledException);
-            foreach (var inner in ex.InnerExceptions.Where(e => e is not OperationCanceledException))
-                Logger.LogWarning(inner, "价格预警服务后台任务清理异常（已忽略）");
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "价格预警服务后台任务清理异常（已忽略）");
-        }
-
-        _subscriptionLock.Dispose();
-        _pollingCts.Dispose();
-        GC.SuppressFinalize(this);
-    }
 }

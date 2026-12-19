@@ -88,27 +88,44 @@ public class ChatClientFactoryTest
 
     [TestMethod]
     [TestCategory("Unit")]
-    public void CreateRuntime_OpenCodeZenFreeModelWithoutApiKey_ShouldCreateAnonymousClient()
+    public void CreateRuntime_OpenCodeZenFreeModel_ShouldFailAsUnsupportedProtocol()
     {
         var fixture = CreateFixture();
         fixture.Setting.ProviderId = "OpenCodeZen";
         fixture.Setting.ProviderModelIds["OpenCodeZen"] = "deepseek-v4-flash-free";
-        fixture.Setting.ProviderApiKeys.Clear();
+        fixture.Setting.ProviderApiKeys["OpenCodeZen"] = "configured-key";
         using var factory = fixture.Factory;
 
-        var runtime = factory.CreateRuntime();
+        var exception = Assert.ThrowsExactly<FriendlyException>(() => factory.CreateRuntime());
 
-        Assert.AreEqual("OpenCodeZen", runtime.ProviderId);
-        Assert.AreEqual(string.Empty, fixture.Factory.CreatedRequests.Single().ApiKey);
+        Assert.Contains("API 协议尚未接入", exception.Message);
+        Assert.HasCount(0, fixture.Factory.CreatedRequests);
     }
 
     [TestMethod]
     [TestCategory("Unit")]
-    public void CreateRuntime_OpenCodeZenFreeModelWithStoredKey_ShouldInjectKey()
+    public void CreateRuntime_OpenCodeZenPaidModelWithoutApiKey_ShouldRequireKey()
     {
         var fixture = CreateFixture();
         fixture.Setting.ProviderId = "OpenCodeZen";
-        fixture.Setting.ProviderModelIds["OpenCodeZen"] = "deepseek-v4-flash-free";
+        fixture.Setting.ProviderModelIds["OpenCodeZen"] = "deepseek-v4-flash";
+        fixture.Setting.ProviderApiKeys.Clear();
+        using var factory = fixture.Factory;
+
+        var exception = Assert.ThrowsExactly<FriendlyException>(() => factory.CreateRuntime());
+
+        Assert.Contains("OpenCode Zen", exception.Message);
+        Assert.Contains("API Key", exception.Message);
+        Assert.HasCount(0, fixture.Factory.CreatedRequests);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void CreateRuntime_OpenCodeZenPaidModelWithKey_ShouldInjectKey()
+    {
+        var fixture = CreateFixture();
+        fixture.Setting.ProviderId = "OpenCodeZen";
+        fixture.Setting.ProviderModelIds["OpenCodeZen"] = "deepseek-v4-flash";
         fixture.Setting.ProviderApiKeys["OpenCodeZen"] = "configured-key";
         using var factory = fixture.Factory;
 

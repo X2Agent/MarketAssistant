@@ -22,7 +22,7 @@
             <!-- 策略概要：与策略运行页同一份行组件（DataContext 即当前策略，不带操作按钮） -->
             <trading:StrategyRowView Grid.Row="0"/>
 
-            <!-- 交易记录列表：与复盘的成交与绩效同一份行组件；空态走统一的 StateOverlayView -->
+            <!-- 交易记录列表：用共享的交易记录行组件；空态走统一的 StateOverlayView -->
             <Panel Grid.Row="1" Margin="{StaticResource TinyTopMargin}">
                 <ScrollViewer>
                     <ItemsControl Name="RecordsItemsControl">

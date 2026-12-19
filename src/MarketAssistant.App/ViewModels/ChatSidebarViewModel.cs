@@ -4,10 +4,13 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using MarketAssistant.Agents;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Infrastructure.AdaptiveCards;
+using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Services;
 using MarketAssistant.Services.Dialog;
+using MarketAssistant.Services.Market;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using System.Collections.ObjectModel;
@@ -24,9 +27,12 @@ public partial class ChatSidebarViewModel : ViewModelBase, IDisposable
     private readonly ChatSessionPersistenceService _sessionPersistence;
     private readonly IDialogService _dialogService;
     private readonly AdaptiveCardConverter _adaptiveCardConverter;
+    private readonly MarketContext? _marketContext;
+    private MarketType? _chatSessionMarket;
     private MarketChatSession? _chatSession;
     private string? _pendingContextStockCode;
     private List<ChatMessage>? _pendingAnalysisMessages;
+    private string _predictionViewContext = string.Empty;
 
     public ObservableCollection<ChatMessageAdapter> ChatMessages { get; } = [];
 
@@ -89,13 +95,15 @@ public partial class ChatSidebarViewModel : ViewModelBase, IDisposable
         IMarketChatSessionFactory chatSessionFactory,
         ChatSessionPersistenceService sessionPersistence,
         IDialogService dialogService,
-        AdaptiveCardConverter adaptiveCardConverter)
+        AdaptiveCardConverter adaptiveCardConverter,
+        MarketContext? marketContext = null)
         : base(logger)
     {
         _chatSessionFactory = chatSessionFactory;
         _sessionPersistence = sessionPersistence;
         _dialogService = dialogService;
         _adaptiveCardConverter = adaptiveCardConverter;
+        _marketContext = marketContext;
 
         SendMessageCommand = new AsyncRelayCommand(SendMessageAsync, CanSendMessage);
         ToggleSessionHistoryCommand = new AsyncRelayCommand(
@@ -240,10 +248,14 @@ public partial class ChatSidebarViewModel : ViewModelBase, IDisposable
 
     private void EnsureChatSession()
     {
-        if (_chatSession is not null)
+        var currentMarket = _marketContext?.CurrentMarket;
+        if (_chatSession is not null && _chatSessionMarket == currentMarket)
             return;
 
+        _chatSession?.Dispose();
         _chatSession = _chatSessionFactory.Create(_pendingContextStockCode ?? StockCode);
+        _chatSessionMarket = currentMarket;
+        _chatSession.SetPredictionViewContext(_predictionViewContext);
 
         if (_pendingContextStockCode is not null && _pendingAnalysisMessages is not null)
         {
@@ -251,6 +263,26 @@ public partial class ChatSidebarViewModel : ViewModelBase, IDisposable
             _pendingContextStockCode = null;
             _pendingAnalysisMessages = null;
         }
+    }
+
+    /// <summary>
+    /// 写入用户当前查看的预测市场视图上下文，让追问不必复述事件 / 市场 / outcome 标识。
+    /// 会话懒创建时先暂存，创建后立即应用。
+    /// </summary>
+    public void SetPredictionViewContext(string context)
+    {
+        _predictionViewContext = context;
+        _chatSession?.SetPredictionViewContext(context);
+    }
+
+    /// <summary>用预设问题直接发起一轮对话（快捷提问入口）。</summary>
+    public async Task AskAsync(string question)
+    {
+        if (IsProcessing || string.IsNullOrWhiteSpace(question))
+            return;
+
+        UserInput = question;
+        await SendMessageAsync();
     }
 
     /// <summary>
@@ -353,6 +385,7 @@ public partial class ChatSidebarViewModel : ViewModelBase, IDisposable
     {
         _chatSession?.Dispose();
         _chatSession = null;
+        _chatSessionMarket = null;
         ChatMessages.Clear();
         AddWelcomeMessage();
         IsSessionHistoryOpen = false;
@@ -387,9 +420,13 @@ public partial class ChatSidebarViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void AddWelcomeMessage()
     {
-        var content = string.IsNullOrEmpty(StockCode)
-            ? "欢迎使用智能助手！请先选择要分析的股票。"
-            : $"欢迎使用智能助手！当前股票：{StockCode}。请开始分析后查看历史对话。";
+        var content = _marketContext?.CurrentMarket == MarketType.Prediction
+            ? string.IsNullOrEmpty(StockCode)
+                ? "欢迎使用智能助手！可以直接提问预测市场事件，例如输入事件名称或市场问题。"
+                : $"欢迎使用智能助手！当前预测市场关注：{StockCode}。"
+            : string.IsNullOrEmpty(StockCode)
+                ? "欢迎使用智能助手！请先选择要分析的股票。"
+                : $"欢迎使用智能助手！当前股票：{CryptoAssetRef.ToDisplayCode(StockCode)}。请开始分析后查看历史对话。";
 
         var welcomeMessage = new ChatMessageAdapter(new ChatMessage(ChatRole.Assistant, content) { AuthorName = "市场分析助手" }, _adaptiveCardConverter);
         ChatMessages.Add(welcomeMessage);

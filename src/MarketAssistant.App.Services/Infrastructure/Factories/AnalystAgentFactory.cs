@@ -2,13 +2,10 @@ using MarketAssistant.Agents.Analysts;
 using MarketAssistant.Agents.PromptConfiguration;
 using Microsoft.Extensions.AI;
 using MarketAssistant.Agents.Middleware;
-using MarketAssistant.Infrastructure.Core;
-using MarketAssistant.Infrastructure.Providers;
 using MarketAssistant.Services.Market;
+using MarketAssistant.Services.Mcp;
 using Microsoft.Agents.AI;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-
 
 namespace MarketAssistant.Infrastructure.Factories;
 
@@ -46,11 +43,13 @@ public class AnalystAgentFactory(
     AgentSkillsProvider skillsProvider,
     AnalystPromptLoader promptLoader,
     TokenTrackingMiddleware tokenTracking,
+    McpService mcpService,
     ILogger<AnalystAgentFactory> logger) : AgentFactoryBase(serviceProvider, tokenTracking, logger), IAnalystAgentFactory
 {
     private readonly MarketContext _marketContext = marketContext;
     private readonly AgentSkillsProvider _skillsProvider = skillsProvider;
     private readonly AnalystPromptLoader _promptLoader = promptLoader;
+    private readonly McpService _mcpService = mcpService;
 
     public AIAgent CreateAnalyst(
         Type agentType,
@@ -99,12 +98,13 @@ public class AnalystAgentFactory(
             runtime.StructuredOutputMode,
             tools.Count);
 
-        AIContextProvider[] contextProviders =
-        [
-            _skillsProvider,
-            .. (additionalProviders ?? [])
-        ];
-        parameters.Add(contextProviders);
+        List<AIContextProvider> contextProviders = [_skillsProvider, .. additionalProviders ?? []];
+
+        // 用户勾选给本分析师的 MCP 数据源（协调分析师不接入）；没有勾选时不附加，与未配置完全一致
+        if (McpAnalystToolContextProvider.CreateForAnalyst(_mcpService, agentType) is { } mcpProvider)
+            contextProviders.Add(mcpProvider);
+
+        parameters.Add(contextProviders.ToArray());
 
         var agent = (AIAgent)ActivatorUtilities.CreateInstance(ServiceProvider, agentType, [.. parameters]);
 

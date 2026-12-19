@@ -1,5 +1,4 @@
 using MarketAssistant.Applications.AlertCenter;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -29,7 +28,7 @@ public sealed class PendingOrderTimeoutService : IDisposable
     private readonly Task _loopTask;
 
     public PendingOrderTimeoutService(
-        [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+        IExchangeClient exchangeClient,
         TradingDataService dataService,
         IAlertCenterService alertCenterService,
         ILogger<PendingOrderTimeoutService> logger)

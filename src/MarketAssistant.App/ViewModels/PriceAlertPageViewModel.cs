@@ -5,6 +5,7 @@ using MarketAssistant.Applications.AlertCenter;
 using MarketAssistant.Applications.Assets;
 using MarketAssistant.Applications.Charts.Models;
 using MarketAssistant.Applications.PriceAlert;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Navigation;
@@ -21,8 +22,11 @@ public sealed class AssetOption
     public required string Name { get; init; }
     public required string Code { get; init; }
 
+    /// <summary>界面展示用代码：链上代币缩写为 <c>0x6982…1933</c>，其余原样。</summary>
+    public string DisplayCode => CryptoAssetRef.ToDisplayCode(Code);
+
     /// <summary>下拉列表展示文本</summary>
-    public string Display => $"{Name} ({Code})";
+    public string Display => $"{Name} ({DisplayCode})";
 
     public override string ToString() => Display;
 }
@@ -91,35 +95,65 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
     /// </summary>
     public bool IsNotificationEnabled => _userSettingService.CurrentSetting.Notification;
 
-    /// <summary>页内标签页：0 = 规则管理，1 = 告警历史。</summary>
+    private readonly IAlertCenterService _alertCenterService;
+
+    /// <summary>当前是否在告警历史下钻视图（默认规则视图，历史经页头「全部历史」进入、返回即离开）。</summary>
     [ObservableProperty]
-    private int _selectedTabIndex;
+    private bool _isHistoryVisible;
 
-    /// <summary>当前是否选中历史标签页。</summary>
-    public bool IsHistoryTabSelected => SelectedTabIndex == 1;
+    /// <summary>当前是否在规则视图。</summary>
+    public bool IsRulesVisible => !IsHistoryVisible;
 
-    /// <summary>当前是否选中规则标签页。</summary>
-    public bool IsRulesTabSelected => SelectedTabIndex == 0;
+    /// <summary>未读告警数（页头「全部历史」按钮角标文案）。</summary>
+    [ObservableProperty]
+    private int _unreadAlertCount;
 
+    /// <summary>页头「全部历史」按钮文案：有未读时带未读数。</summary>
+    public string AllHistoryButtonText => UnreadAlertCount > 0
+        ? $"全部历史（{UnreadAlertCount} 未读）"
+        : "全部历史";
+
+    partial void OnUnreadAlertCountChanged(int value) => OnPropertyChanged(nameof(AllHistoryButtonText));
+
+    partial void OnIsHistoryVisibleChanged(bool value) => OnPropertyChanged(nameof(IsRulesVisible));
+
+    /// <summary>进入全部告警历史下钻视图（不限规则/标的，含风险、信号与系统告警）。</summary>
     [RelayCommand]
-    private void SelectTab(string tabIndex)
+    private void ShowAllHistory() => IsHistoryVisible = true;
+
+    /// <summary>
+    /// 返回规则视图。离开历史才视为已阅：停留期间列表用强调点 + 字重区分未读，
+    /// 用户才看得出哪些是新的（MainWindowViewModel 经 AlertsChanged 刷新导航未读徽标）。
+    /// </summary>
+    [RelayCommand]
+    private void BackToRules()
     {
-        if (int.TryParse(tabIndex, out var index))
-            SelectedTabIndex = index;
+        IsHistoryVisible = false;
+        _ = AlertHistory.MarkAllReadCommand.ExecuteAsync(null);
     }
 
     /// <summary>告警历史子 ViewModel。</summary>
     public AlertHistoryViewModel AlertHistory { get; }
 
-    partial void OnSelectedTabIndexChanged(int oldValue, int newValue)
+    /// <summary>告警集合变化回调：切回 UI 线程刷新页头未读数。</summary>
+    private void OnAlertsChangedForUnread()
     {
-        OnPropertyChanged(nameof(IsHistoryTabSelected));
-        OnPropertyChanged(nameof(IsRulesTabSelected));
+        if (_disposed)
+            return;
 
-        // 离开历史标签页才视为已阅：停留期间列表用强调点 + 字重区分未读，用户才看得出哪些是新的
-        // （MainWindowViewModel 经 AlertsChanged 刷新导航未读徽标）
-        if (oldValue == 1 && newValue != 1)
-            _ = AlertHistory.MarkAllReadCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.Post(() => _ = RefreshUnreadAlertCountAsync());
+    }
+
+    private async Task RefreshUnreadAlertCountAsync()
+    {
+        try
+        {
+            UnreadAlertCount = await _alertCenterService.GetUnreadCountAsync(_marketContext.CurrentMarket);
+        }
+        catch (Exception ex)
+        {
+            Logger?.LogWarning(ex, "刷新告警未读数失败");
+        }
     }
 
     public PriceAlertPageViewModel(
@@ -135,6 +169,7 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
         _marketContext = marketContext;
         _dialogService = dialogService;
         _userSettingService = userSettingService;
+        _alertCenterService = alertCenterService;
         AlertHistory = new AlertHistoryViewModel(alertCenterService, marketContext, logger);
 
         EmptyMessage = "在上方添加价格告警规则：持续告警进入目标区间提醒一次、离开后自动复位；一次性告警触发后自动停用";
@@ -142,8 +177,10 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
 
         _alertService.RulesChanged += OnRulesChanged;
         _alertService.RuleQuoteUpdated += OnRuleQuoteUpdated;
+        _alertCenterService.AlertsChanged += OnAlertsChangedForUnread;
         SubscribeToMarketChanges(_marketContext);
         _ = LoadRulesAsync();
+        _ = RefreshUnreadAlertCountAsync();
     }
 
     private bool _disposed;
@@ -171,7 +208,9 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
         NewRuleCondition = AlertCondition.PriceAbove;
         NewRuleScope = AlertScope.Single;
         NewRuleKLineType = KLineType.Daily;
+        CancelEdit();
         _ = LoadRulesAsync();
+        _ = RefreshUnreadAlertCountAsync();
     }
 
     /// <summary>
@@ -237,6 +276,11 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
             }
 
             OnPropertyChanged(nameof(IsNotificationEnabled));
+
+            // 表单默认展开与否只在用户未手动切换且不在编辑时按规则数量决定
+            if (!_createFormUserToggled && !IsEditing)
+                IsCreateFormExpanded = Rules.Count == 0;
+
             return Rules.Count > 0;
         }, "加载告警规则");
     }
@@ -320,7 +364,7 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
 
         var confirmed = await _dialogService.ShowConfirmationAsync(
             "删除告警",
-            $"确定要删除 {rule.AssetName}({rule.AssetCode}) 的告警规则吗？",
+            $"确定要删除 {rule.AssetName}({rule.DisplayAssetCode}) 的告警规则吗？",
             "删除",
             "取消",
             destructive: true);
@@ -366,7 +410,7 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
 
         var option = new AssetOption
         {
-            Name = string.IsNullOrEmpty(parameter.Name) ? parameter.Code : parameter.Name,
+            Name = string.IsNullOrEmpty(parameter.Name) ? CryptoAssetRef.ToDisplayCode(parameter.Code) : parameter.Name,
             Code = parameter.Code
         };
 
@@ -376,14 +420,15 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
         AssetOptions.Clear();
         AssetOptions.Add(option);
         NewRuleAssetText = option.Display;
+        IsCreateFormExpanded = true;
     }
 
     public void OnNavigatedFrom()
     {
         _assetLoadCts?.Cancel();
 
-        // 带着历史标签页离开页面同样视为已阅
-        if (IsHistoryTabSelected)
+        // 带着历史下钻视图离开页面同样视为已阅
+        if (IsHistoryVisible)
             _ = AlertHistory.MarkAllReadCommand.ExecuteAsync(null);
     }
 
@@ -394,6 +439,7 @@ public partial class PriceAlertPageViewModel : ViewModelBase, INavigationAware<A
         _assetLoadCts = null;
         _alertService.RulesChanged -= OnRulesChanged;
         _alertService.RuleQuoteUpdated -= OnRuleQuoteUpdated;
+        _alertCenterService.AlertsChanged -= OnAlertsChangedForUnread;
         AlertHistory.Dispose();
         UnsubscribeFromMarketChanges(_marketContext);
         GC.SuppressFinalize(this);

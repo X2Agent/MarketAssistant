@@ -1,11 +1,13 @@
 using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Agents.Tools.AShare;
 using MarketAssistant.Agents.Tools.Crypto;
+using MarketAssistant.Applications.Market;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services;
 using MarketAssistant.DataProviders;
 using MarketAssistant.DataProviders.AShare;
+using MarketAssistant.DataProviders.Derivatives;
 using MarketAssistant.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -48,8 +50,14 @@ public class SentimentToolsTest
         // AShareSentimentTools 依赖 "Cls" 与 "ZhiTu" 命名 HttpClient
         services.AddNamedMarketHttpClients();
 
-        // CryptoSentimentTools 依赖 BinanceMarketDataService
+        // CryptoSentimentTools 依赖 BinanceMarketDataService 与跨场所衍生品汇总
         services.AddSingleton<BinanceMarketDataService>();
+        services.AddSingleton<OkxClient>();
+        services.AddSingleton<HyperliquidClient>();
+        services.AddSingleton<IVenueDerivativesSource, BinanceDerivativesSource>();
+        services.AddSingleton<IVenueDerivativesSource, OkxDerivativesSource>();
+        services.AddSingleton<IVenueDerivativesSource, HyperliquidDerivativesSource>();
+        services.AddSingleton<CryptoDerivativesAggregator>();
 
         // 通过 Mock 注入带真实 ZhiTuApiToken 的 UserSetting（避免依赖本地 Preferences 存储）
         var userSetting = new UserSetting

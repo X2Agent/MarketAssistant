@@ -1,3 +1,4 @@
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Services;
 using MarketAssistant.ViewModels;
 
@@ -34,6 +35,19 @@ public sealed class ChatSessionSummaryItemTest
         Assert.AreEqual("茅台估值讨论", item.Title);
         Assert.AreEqual("sh600519", item.StockCode);
         Assert.IsFalse(item.IsActive, "默认不应标记为当前会话");
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void Constructor_ChainTokenStockCode_ShouldShowTheShortDisplayCode()
+    {
+        const string key = "ethereum:0x6982508145454ce325ddbe47a25d4ec3d2311933";
+
+        var item = new ChatSessionSummaryItem(new ChatSessionSummary { Id = "id", StockCode = key });
+
+        Assert.AreEqual(CryptoAssetRef.Parse(key).DisplayCode, item.StockCode);
+        Assert.IsLessThan(key.Length, item.StockCode.Length, "会话卡片只有一行，整串合约键会撑破布局");
+        Assert.IsFalse(item.StockCode.Contains(':'));
     }
 
     [TestMethod]

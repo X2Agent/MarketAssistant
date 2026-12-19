@@ -77,13 +77,19 @@ public class LayeredMemoryContextProvider(
         {
             MarketType.AShare => "A股",
             MarketType.Crypto => "加密货币",
+            MarketType.Prediction => "预测市场",
             _ => setting.CurrentMarketType.ToString()
         };
         sb.AppendLine($"- 主要关注市场: {marketName}");
 
-        var pref = setting.InvestmentPreference;
-        sb.AppendLine($"- 风险承受能力: {pref.RiskTolerance.GetDescription()}");
-        sb.AppendLine($"- 投资期限: {pref.InvestmentHorizon.GetDescription()}");
+        // 预测市场为只读研究，不涉及仓位与持有期限，不注入投资偏好
+        if (setting.CurrentMarketType != MarketType.Prediction)
+        {
+            var pref = setting.InvestmentPreference;
+            sb.AppendLine($"- 风险承受能力: {pref.RiskTolerance.GetDescription()}");
+            sb.AppendLine($"- 投资期限: {pref.InvestmentHorizon.GetDescription()}");
+        }
+
         sb.AppendLine();
     }
 

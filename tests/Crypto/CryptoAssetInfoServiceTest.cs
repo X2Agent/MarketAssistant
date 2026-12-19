@@ -22,6 +22,7 @@ public class CryptoAssetInfoServiceTest
 
         services.AddTestMarketDataHttpClients();
         services.AddMemoryCache();
+        services.AddTestChainTokenMarket();
         services.AddLogging();
         services.AddSingleton<CoinGeckoApiService>();
         services.AddSingleton<BinanceMarketDataService>();

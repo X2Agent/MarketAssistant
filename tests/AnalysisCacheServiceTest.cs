@@ -7,6 +7,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
+using TestMarketAssistant.Infrastructure;
 
 namespace TestMarketAssistant;
 
@@ -21,6 +22,8 @@ public class AnalysisCacheServiceTest
     private IMemoryCache _memoryCache = null!;
     private AnalysisCacheService _cacheService = null!;
     private MarketContext _marketContext = null!;
+    private TemporaryDirectory _mcpDirectory = null!;
+    private MCPServerConfigService _mcpConfigService = null!;
 
     [TestInitialize]
     public void Setup()
@@ -33,7 +36,10 @@ public class AnalysisCacheServiceTest
         var mockServiceProvider = new Mock<IServiceProvider>();
         _marketContext = new MarketContext(_mockSettingService.Object, mockServiceProvider.Object);
 
-        _cacheService = new AnalysisCacheService(_mockLogger.Object, _memoryCache, _marketContext, _mockSettingService.Object);
+        _mcpDirectory = new TemporaryDirectory();
+        _mcpConfigService = TestConfigServices.CreateMcpServerConfigService(_mcpDirectory);
+        _cacheService = new AnalysisCacheService(
+            _mockLogger.Object, _memoryCache, _marketContext, _mockSettingService.Object, _mcpConfigService);
     }
 
     [TestCleanup]
@@ -41,6 +47,7 @@ public class AnalysisCacheServiceTest
     {
         _cacheService?.Dispose();
         _memoryCache?.Dispose();
+        _mcpDirectory?.Dispose();
     }
 
     /// <summary>
@@ -121,6 +128,84 @@ public class AnalysisCacheServiceTest
         var cachedResult = await _cacheService.GetCachedAnalysisAsync(assetSymbol);
         Assert.IsNotNull(cachedResult);
         Assert.AreEqual(InvestmentRating.Buy, cachedResult.CoordinatorResult.InvestmentRating);
+    }
+
+    /// <summary>
+    /// 进入分析师的 MCP 数据源会改变分析输入：勾选的分析师、工具白名单、服务器连接、启停任一变化，旧报告都不能再命中。
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow("targets", DisplayName = "分析师目标变化")]
+    [DataRow("whitelist", DisplayName = "工具白名单变化")]
+    [DataRow("connection", DisplayName = "服务器连接变化")]
+    [DataRow("disabled", DisplayName = "服务器被停用")]
+    public async Task GetCachedAnalysisAsync_WhenMcpAnalystSourceChanges_ShouldInvalidate(string change)
+    {
+        var server = AddMcpServer("链上数据", ["OnChainAnalystAgent"], ["query_pool"]);
+        await _cacheService.CacheAnalysisAsync("BTC", CreateTestAnalysisReport("BTC"));
+        Assert.IsNotNull(await _cacheService.GetCachedAnalysisAsync("BTC"), "未改动配置时必须命中缓存");
+
+        switch (change)
+        {
+            case "targets":
+                server.AnalystTargets = ["OnChainAnalystAgent", "FundamentalAnalystAgent"];
+                break;
+            case "whitelist":
+                server.AllowedTools = ["query_pool", "query_wallet"];
+                break;
+            case "connection":
+                server.Arguments = "-y another-data-server";
+                break;
+            default:
+                server.IsEnabled = false;
+                break;
+        }
+        _mcpConfigService.AddOrUpdateConfig(server);
+
+        Assert.IsNull(await _cacheService.GetCachedAnalysisAsync("BTC"));
+    }
+
+    /// <summary>只服务对话的 MCP 服务器（没有勾选任何分析师）不影响分析结果，改动它不应使报告缓存失效。</summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task GetCachedAnalysisAsync_WhenChatOnlyMcpServerChanges_ShouldKeepCache()
+    {
+        var chatOnly = AddMcpServer("搜索", [], ["web_search"]);
+        await _cacheService.CacheAnalysisAsync("BTC", CreateTestAnalysisReport("BTC"));
+
+        chatOnly.AllowedTools = ["web_search", "fetch_page"];
+        chatOnly.Arguments = "-y other-search-server";
+        _mcpConfigService.AddOrUpdateConfig(chatOnly);
+
+        Assert.IsNotNull(await _cacheService.GetCachedAnalysisAsync("BTC"));
+    }
+
+    /// <summary>开启“允许全部工具”也改变了分析师能看到的工具，必须使旧报告失效。</summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task GetCachedAnalysisAsync_WhenAllowAllToolsToggles_ShouldInvalidate()
+    {
+        var server = AddMcpServer("链上数据", ["OnChainAnalystAgent"], ["query_pool"]);
+        await _cacheService.CacheAnalysisAsync("BTC", CreateTestAnalysisReport("BTC"));
+
+        server.AllowAllTools = true;
+        _mcpConfigService.AddOrUpdateConfig(server);
+
+        Assert.IsNull(await _cacheService.GetCachedAnalysisAsync("BTC"));
+    }
+
+    private MCPServerConfig AddMcpServer(string name, string[] analystTargets, string[] allowedTools)
+    {
+        var config = new MCPServerConfig
+        {
+            Name = name,
+            Command = "npx",
+            Arguments = "-y data-server",
+            AnalystTargets = [.. analystTargets],
+            AllowedTools = [.. allowedTools]
+        };
+        _mcpConfigService.AddOrUpdateConfig(config);
+        return config;
     }
 
     private MarketAnalysisReport CreateTestAnalysisReport(string assetSymbol)

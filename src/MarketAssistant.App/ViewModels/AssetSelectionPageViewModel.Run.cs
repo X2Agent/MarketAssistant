@@ -176,6 +176,9 @@ public partial class AssetSelectionPageViewModel
         }
         catch (Exception ex)
         {
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
             Logger?.LogError(ex, "执行 AI{Noun} 失败", SelectionNoun);
             FailureMessage = ErrorMessageMapper.GetUserFriendlyMessageWithContext(ex, $"AI{SelectionNoun}");
         }

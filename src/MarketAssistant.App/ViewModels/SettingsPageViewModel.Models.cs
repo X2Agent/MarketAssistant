@@ -42,12 +42,12 @@ public partial class SettingsPageViewModel
         }
     }
 
-    // 是否显示 API Key 配置。OpenCode Zen 即使当前使用免费模型也允许配置 Key。
+    // 是否显示 API Key 配置，仅反映服务商级 RequiresApiKey。
     public bool SupportsApiKeyConfiguration => SelectedProvider?.RequiresApiKey ?? false;
 
     // 当前模型是否强制要求 API Key，用于提示而不是控制输入框可见性。
     public bool IsApiKeyRequiredForSelectedModel =>
-        SelectedProvider?.RequiresApiKeyForModel(ModelId) ?? false;
+        SelectedProvider?.RequiresApiKey ?? false;
 
     public string ApiKeyHint => IsApiKeyRequiredForSelectedModel
         ? "当前模型需要 API Key"
@@ -217,8 +217,8 @@ public partial class SettingsPageViewModel
             var description = type.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
             var isRequired = type.GetCustomAttribute<RequiredAnalystAttribute>() != null;
 
-            // 按当前市场过滤角色列表（未标注 SupportedMarkets 视为全市场支持）
-            if (!SupportedMarketsAttribute.SupportsMarket(type, _marketContext.CurrentMarket)) continue;
+            // 按设置页草稿中的市场过滤角色列表（未标注 SupportedMarkets 视为全市场支持）
+            if (!SupportedMarketsAttribute.SupportsMarket(type, UserSetting.CurrentMarketType)) continue;
 
             var id = type.Name;
 
@@ -241,6 +241,23 @@ public partial class SettingsPageViewModel
                 ModelOptions = Models,
                 ModelIdOverride = AnalystModelAssignment.GetAssignedModelId(UserSetting, UserSetting.ProviderId, id)
             });
+        }
+    }
+
+    /// <summary>
+    /// 把当前角色卡片的启用状态与角色级模型选择写回草稿 UserSetting。
+    /// 切换市场与保存前都要先调用，否则当前市场之外的编辑会丢失。
+    /// </summary>
+    private void FlushAnalystRoles()
+    {
+        foreach (var role in AnalystRoles)
+        {
+            UserSetting.EnabledAnalystRoles[role.Id] = role.IsEnabled;
+            AnalystModelAssignment.SetAssignedModelId(
+                UserSetting,
+                UserSetting.ProviderId,
+                role.Id,
+                role.ModelIdOverride);
         }
     }
 

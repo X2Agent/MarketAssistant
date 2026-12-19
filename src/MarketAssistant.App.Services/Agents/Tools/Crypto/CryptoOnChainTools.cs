@@ -2,7 +2,6 @@ using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Agents.Tools.Models.Crypto;
 using MarketAssistant.Applications.AlertCenter;
 using MarketAssistant.DataProviders.Web3;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -13,18 +12,20 @@ namespace MarketAssistant.Agents.Tools.Crypto;
 
 /// <summary>
 /// 虚拟币链上数据工具实现：热门代币/交易对追踪（DexScreener）、
-/// 代币安全审计与蜜罐检测（GoPlus）。仅注册于 Crypto 市场。
-/// 检出蜜罐/高危代币时经统一告警中心发布确认级告警（RequireConfirmation）。
+/// 代币安全审计与蜜罐检测（GoPlus）、DeFi 协议与公链基本面、稳定币供应与锚定（DefiLlama，见 DefiLlama 分部文件）。
+/// 仅注册于 Crypto 市场。检出蜜罐/高危代币时经统一告警中心发布确认级告警（RequireConfirmation）。
 /// </summary>
-public sealed class CryptoOnChainTools(
+public sealed partial class CryptoOnChainTools(
     ILogger<CryptoOnChainTools> logger,
     DexScreenerClient dexScreenerClient,
     GoPlusSecurityClient goPlusClient,
+    DefiLlamaClient defiLlamaClient,
     IAlertCenterService alertCenterService) : IOnChainTools
 {
     private readonly ILogger<CryptoOnChainTools> _logger = logger;
     private readonly DexScreenerClient _dexScreenerClient = dexScreenerClient;
     private readonly GoPlusSecurityClient _goPlusClient = goPlusClient;
+    private readonly DefiLlamaClient _defiLlamaClient = defiLlamaClient;
     private readonly IAlertCenterService _alertCenterService = alertCenterService;
 
     /// <summary>
@@ -227,6 +228,8 @@ public sealed class CryptoOnChainTools(
 
         var hasCriticalReason = isHoneypot || isFakeToken || (!isTrusted && security.OwnerChangeBalance == "1");
         var (riskLevel, advice) = AssessRisk(riskReasons, hasCriticalReason, isTrusted);
+        var holderConcentration = MapHolderConcentration(security.Holders);
+        var liquidityHolding = MapLiquidityHolding(security.LpHolders);
 
         return new TokenSecurityReport
         {
@@ -250,8 +253,55 @@ public sealed class CryptoOnChainTools(
             HasEnoughHolders = security.HolderCount == null ||
                 (int.TryParse(security.HolderCount, out var holderCount) && holderCount >= 10),
             IsAntiWhaleModified = security.AntiWhaleModifiable == "1",
+            Top10HolderPercent = holderConcentration?.Top10,
+            Top10ContractHolderPercent = holderConcentration?.Contract,
+            LargestWalletHolderPercent = holderConcentration?.LargestWallet,
+            CreatorHolderPercent = ParsePercent(security.CreatorPercent),
+            OwnerHolderPercent = ParsePercent(security.OwnerPercent),
+            LiquidityLockedPercent = liquidityHolding?.Locked,
+            LiquidityWalletHeldPercent = liquidityHolding?.WalletHeld,
             SecurityAdvice = advice
         };
+    }
+
+    private static readonly string[] BurnAddresses =
+    [
+        "0x0000000000000000000000000000000000000000",
+        "0x000000000000000000000000000000000000dead"
+    ];
+
+    /// <summary>
+    /// 前十大持有者集中度（占总量 %）。销毁地址持有的不是流通筹码，先排除；合约（流动池、质押、金库）与钱包分开累计，
+    /// GoPlus 只给少量地址打标签，个人与交易所钱包无法区分，所以只给"最大单个钱包"而不下"庄家持仓"的结论。
+    /// 列表缺失或排除销毁地址后为空返回 null（未知）。
+    /// </summary>
+    private static (decimal Top10, decimal Contract, decimal LargestWallet)? MapHolderConcentration(List<GoPlusHolder>? holders)
+    {
+        var circulating = holders?
+            .Where(holder => !BurnAddresses.Contains(holder.Address ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (circulating is not { Count: > 0 })
+            return null;
+
+        return (
+            circulating.Sum(holder => ParsePercent(holder.Percent) ?? 0),
+            circulating.Where(holder => holder.IsContract == 1).Sum(holder => ParsePercent(holder.Percent) ?? 0),
+            circulating.Where(holder => holder.IsContract != 1).Max(holder => ParsePercent(holder.Percent)) ?? 0);
+    }
+
+    /// <summary>
+    /// 前十大 LP 持有者的锁仓与撤池风险（占 LP 总量 %）：已锁仓（含销毁）为一类；
+    /// 未锁仓且由个人钱包持有的部分可随时撤池，是跑路风险的直接度量；合约持有的部分不计入任何一类。
+    /// 列表缺失或为空返回 null（未知）。
+    /// </summary>
+    private static (decimal Locked, decimal WalletHeld)? MapLiquidityHolding(List<GoPlusHolder>? lpHolders)
+    {
+        if (lpHolders is not { Count: > 0 })
+            return null;
+
+        return (
+            lpHolders.Where(holder => holder.IsLocked == 1).Sum(holder => ParsePercent(holder.Percent) ?? 0),
+            lpHolders.Where(holder => holder.IsLocked != 1 && holder.IsContract != 1).Sum(holder => ParsePercent(holder.Percent) ?? 0));
     }
 
     /// <summary>
@@ -358,6 +408,10 @@ public sealed class CryptoOnChainTools(
         yield return AIFunctionFactory.Create(ResolveTokenIdentityAsync);
         yield return AIFunctionFactory.Create(SearchHotTokenPairsAsync);
         yield return AIFunctionFactory.Create(GetTokenPairsAsync);
+        yield return AIFunctionFactory.Create(GetDexTokenOverviewAsync);
         yield return AIFunctionFactory.Create(AuditTokenSecurityAsync);
+        yield return AIFunctionFactory.Create(GetProtocolFundamentalsAsync);
+        yield return AIFunctionFactory.Create(GetChainEconomyAsync);
+        yield return AIFunctionFactory.Create(GetStablecoinSupplyAsync);
     }
 }

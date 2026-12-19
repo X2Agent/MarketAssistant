@@ -180,7 +180,7 @@
     <!-- ================================================================== -->
 
     <!-- 下划线页签：底部 2px 主色指示条，独立图层不挤压文字。
-         交易页与告警页共用这一份实现——此前两页各写了一套 ControlTemplate，
+         交易台与告警页共用这一份实现——此前两页各写了一套 ControlTemplate，
          内边距（14,9 / 0,6,24,8）与字重都不一致。 -->
     <Style Selector="Button.underline-tab">
         <Setter Property="Background" Value="Transparent"/>

@@ -9,7 +9,7 @@ namespace MarketAssistant.Infrastructure.Providers;
 /// <param name="DisplayName">UI 显示名称</param>
 /// <param name="DefaultEndpoint">最终 API Base URL，不再由适配器隐式追加版本后缀</param>
 /// <param name="ApiKeyUrl">API Key 获取链接</param>
-/// <param name="RequiresApiKey">服务商是否支持 API Key 配置；模型级是否强制由策略判断</param>
+/// <param name="RequiresApiKey">服务商是否要求 API Key。免费模型不等于匿名接口：只有服务商通过模型目录或稳定命名约定明确确认无需鉴权时，才允许留空 API Key</param>
 /// <param name="AllowsEndpointOverride">是否允许用户覆盖 API Base URL，仅本地或自定义部署开启</param>
 /// <param name="SupportsModelListing">是否支持通过标准端点获取模型列表</param>
 /// <param name="Protocol">服务商默认模型协议</param>
@@ -38,12 +38,6 @@ public record ModelProvider(
     public bool CanListModels(string? apiKey) =>
         SupportsModelListing &&
         (!ModelListingRequiresApiKey || !string.IsNullOrWhiteSpace(apiKey));
-
-    /// <remarks>
-    /// “免费模型”不等于“匿名接口”。只有服务商通过模型目录或稳定命名约定明确确认无需鉴权时，才允许留空 API Key。
-    /// </remarks>
-    public bool RequiresApiKeyForModel(string? modelId) =>
-        EffectivePolicy.RequiresApiKeyForModel(this, modelId);
 
     /// <summary>
     /// 解析当前服务商实际使用的 API Base URL：优先用户覆盖值，其次默认端点，

@@ -16,6 +16,20 @@ public sealed class AdaptiveCardParserTest
         }
         """;
 
+    private const string OnChainJson = """
+        {
+          "ContractSecurity": { "SecurityScore": 6.0, "RiskLevel": "warning", "KeyRisks": ["合约所有者权限未放弃", "卖出税率 5%"] },
+          "HolderLiquidity": {
+            "StructureScore": 4.5,
+            "ConcentrationNote": "前十持有者合计 38%",
+            "LiquidityRiskNote": "LP 仅 8% 已锁仓，62% 由未锁仓钱包持有"
+          },
+          "ProtocolValue": { "ProtocolScore": 7.0, "UsageAndRevenueNote": "TVL 4.2 亿美元", "ValuationNote": "市值/年化手续费约 21 倍" },
+          "Ecosystem": { "EcosystemScore": 7.5, "ChainUsageNote": "DEX 成交量日环比 +12%", "StablecoinNote": "稳定币 7 日净流入" },
+          "RedFlags": ["62% 的流动性由未锁仓钱包持有"]
+        }
+        """;
+
     /// <summary>A 股红涨绿跌：Adaptive Card 里 Attention 渲染为红（看多）、Good 渲染为绿（看空）。</summary>
     [TestMethod]
     [TestCategory("Unit")]
@@ -135,6 +149,92 @@ public sealed class AdaptiveCardParserTest
     public void CryptoMetricsCard_ShouldRejectJsonWithoutRequiredKeys()
     {
         Assert.IsFalse(new CryptoMetricsCardParser().TryParse("""{ "MarketCap": {} }""", out _));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void OnChainCard_ShouldRenderFourAssessmentsAndRedFlags()
+    {
+        Assert.IsTrue(new OnChainCardParser().TryParse(OnChainJson, out var card));
+
+        var elements = Flatten(card!.Body).ToList();
+        var texts = elements.OfType<AdaptiveTextBlock>().Select(block => block.Text).ToList();
+        string[] expectedTexts =
+        [
+            "合约安全", "6.0", "风险等级：警告\n合约所有者权限未放弃；卖出税率 5%",
+            "持仓与流动性", "4.5", "前十持有者合计 38%\nLP 仅 8% 已锁仓，62% 由未锁仓钱包持有",
+            "协议基本面", "7.0", "TVL 4.2 亿美元\n市值/年化手续费约 21 倍",
+            "公链与稳定币", "7.5", "DEX 成交量日环比 +12%\n稳定币 7 日净流入",
+            "• 62% 的流动性由未锁仓钱包持有"
+        ];
+        foreach (var expected in expectedTexts)
+        {
+            Assert.Contains(expected, texts);
+        }
+
+        Assert.Contains(
+            element => element is AdaptiveContainer { Style: AdaptiveContainerStyle.Attention },
+            elements);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void OnChainCard_ShouldOmitRiskBoxAndUnusedAssessmentsWhenThereIsNothingToShow()
+    {
+        const string json = """
+            {
+              "ContractSecurity": {},
+              "HolderLiquidity": {},
+              "ProtocolValue": { "ProtocolScore": 8.0, "UsageAndRevenueNote": "TVL 持续增长" },
+              "Ecosystem": {},
+              "RedFlags": []
+            }
+            """;
+
+        Assert.IsTrue(new OnChainCardParser().TryParse(json, out var card));
+
+        var elements = Flatten(card!.Body).ToList();
+        var texts = elements.OfType<AdaptiveTextBlock>().Select(block => block.Text).ToList();
+        Assert.Contains("协议基本面", texts);
+        Assert.DoesNotContain("合约安全", texts);
+        Assert.DoesNotContain("持仓与流动性", texts);
+        Assert.DoesNotContain("公链与稳定币", texts);
+        Assert.DoesNotContain(
+            element => element is AdaptiveContainer { Style: AdaptiveContainerStyle.Attention },
+            elements);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow("safe", "风险等级：安全")]
+    [DataRow("DANGER", "风险等级：高危")]
+    [DataRow("unknown-level", "风险等级：unknown-level")]
+    public void OnChainCard_ShouldTranslateKnownRiskLevelsAndKeepUnknownOnesVerbatim(string riskLevel, string expectedNote)
+    {
+        var json = $$"""
+            { "ContractSecurity": { "RiskLevel": "{{riskLevel}}" }, "HolderLiquidity": {}, "ProtocolValue": {}, "Ecosystem": {} }
+            """;
+
+        Assert.IsTrue(new OnChainCardParser().TryParse(json, out var card));
+
+        var texts = Flatten(card!.Body).OfType<AdaptiveTextBlock>().Select(block => block.Text).ToList();
+        Assert.Contains(expectedNote, texts);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void OnChainCard_ShouldRejectJsonWithoutRequiredKeys()
+    {
+        Assert.IsFalse(new OnChainCardParser().TryParse("""{ "ContractSecurity": {} }""", out _));
+    }
+
+    /// <summary>两个 Crypto 专属解析器的必需键互不包含，卡片分发不会串台。</summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void OnChainAndCryptoMetricsParsers_ShouldNotClaimEachOthersPayload()
+    {
+        Assert.IsFalse(new OnChainCardParser().TryParse(CryptoMetricsJson, out _));
+        Assert.IsFalse(new CryptoMetricsCardParser().TryParse(OnChainJson, out _));
     }
 
     internal static IEnumerable<AdaptiveElement> Flatten(IEnumerable<AdaptiveElement> elements)

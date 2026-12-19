@@ -3,8 +3,6 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MarketAssistant.ViewModels"
-             xmlns:tradingVm="using:MarketAssistant.ViewModels.Trading"
-             xmlns:tradingPages="using:MarketAssistant.Views.Pages.Trading"
              xmlns:controls="using:MarketAssistant.Views.Controls"
              xmlns:arbitrage="using:MarketAssistant.Applications.Arbitrage"
              xmlns:arbitrageViews="using:MarketAssistant.Views.Components.Arbitrage"
@@ -12,9 +10,11 @@
              x:Class="MarketAssistant.Views.Pages.ArbitrageRadarPageView"
              x:DataType="vm:ArbitrageRadarPageViewModel">
 
-    <!-- 套利雷达页：只读观察，不下单。顶部说明与开关，随后是数据来源条、
-         资金费类机会、CEX-DEX 价差、稳定币锚定，最后是雷达自己的参数。
+    <!-- 套利雷达页（交易台「机会」分段）：雷达本身只读观察，资金费类机会带用户主动点击的「对冲」入口。顶部说明与开关，随后是数据来源条、
+         当前结果按哪组参数算的一行、资金费类机会、CEX-DEX 价差、稳定币锚定。
          雷达默认关闭：关闭且没有历史结果时只展示说明，不展示空列表。
+         机会战绩与估算设置是交易台雷达页的另外两个分段（战绩、估算与告警），由交易台在分段条上切换；
+         设置改过后，本页结果上方提示「下一次扫描生效」并给出「立即扫描」。
          作为交易台的页签嵌入，外边距由交易台（TradingDeskPageView）统一提供，本页不再自带 PagePadding。 -->
     <Panel>
         <ScrollViewer>
@@ -25,14 +25,17 @@
                         <TextBlock Classes="card-title" Text="套利雷达"/>
                         <TextBlock Classes="caption"
                                    TextWrapping="Wrap"
-                                   Text="只读观察：把跨所资金费率差、期现基差、CEX-DEX 价差和稳定币锚定的成本拆开给你看。不下单、不托管资金，所有数字都是当前时点的粗估，不承诺收益。"/>
+                                   Text="把跨所资金费率差、期现基差、CEX-DEX 价差和稳定币锚定的成本拆开给你看。雷达本身只读、不托管资金；资金费类机会旁的「对冲」是你主动点的一次性操作，批准前不会下任何订单。所有数字都是当前时点的粗估，不承诺收益。"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="资金费类机会带结论档位：扣费后净值为正、近 7 天已结算的资金费方向站得住、名义本金没超过粗估容量，三条同时成立才是「值得做」；缺任一条降为「可观察」，净值为负是「不建议」。持续性只看已结算流水，当期费率只是下一次结算的预测值。CEX-DEX 是单次往返，没有可核对的资金费流水，不参与档位判定。"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1"
                                 Orientation="Horizontal"
                                 Spacing="{StaticResource SmallSpacing}"
                                 VerticalAlignment="Center">
                         <TextBlock Text="启用雷达" Classes="caption" VerticalAlignment="Center"/>
-                        <ToggleSwitch Width="48"
+                        <ToggleSwitch Width="{StaticResource ToggleSwitchWidth}"
                                       VerticalAlignment="Center"
                                       IsChecked="{Binding IsEnabled, Mode=OneWay}"
                                       Command="{Binding ToggleEnabledCommand}"
@@ -41,17 +44,17 @@
                                 Content="立即扫描"
                                 IsEnabled="{Binding IsEnabled}"
                                 Command="{Binding ScanNowCommand}"/>
-                        <!-- 只是导航：由承载本页的交易台切到「复盘 · 信号战绩」，雷达机会战绩在那一页末尾 -->
-                        <Button Classes="btn-secondary"
-                                Content="查看雷达战绩"
-                                Command="{Binding $parent[tradingPages:TradingDeskPageView].((tradingVm:TradingDeskPageViewModel)DataContext).ShowRadarRecordsCommand}"
-                                ToolTip.Tip="雷达告警的机会满 7 天后，会拿已结算的资金费核对当时的预期"/>
                     </StackPanel>
                 </Grid>
 
+                <!-- 对冲怎么执行：机会天然是两条腿，只做一条就是没有对冲的方向性仓位，所以入口是「整组」操作：
+                     预检 → 用户在批准框确认 → 双腿开仓（第二腿失败回滚第一腿）。设计见 docs/trading.md 第七节 -->
+                <controls:StatusBanner Severity="Info"
+                                       Message="对冲怎么执行：这些机会都是两条腿（一边做多、一边做空，或现货 + 永续），所以「对冲」是整组操作。点击后应用先用实时行情重估，检查两个环境的余额、限额与已有持仓，再弹出确认框列出两条腿；你批准后先开流动性较差的一腿，第二腿失败会立即回滚第一腿，回滚也失败会标记「孤腿」并告警。两条腿必须同为实盘或同为测试环境；千倍合约与 CEX-DEX 价差不支持对冲，只观察。"/>
+
                 <controls:StatusBanner Severity="Info"
                                        IsVisible="{Binding ShowDisabledHint}"
-                                       Message="雷达默认关闭，关闭时不会向任何数据源发送请求。打开右上角的开关后，雷达每 5 分钟读取一次公开行情（Binance、Bybit、Hyperliquid、DexScreener、GoPlus、DefiLlama），不需要任何 API 密钥。"/>
+                                       Message="雷达默认关闭，关闭时不会向任何数据源发送请求。打开右上角的开关后，雷达每 5 分钟读取一次公开行情（Binance、OKX、Hyperliquid、DexScreener、GoPlus、DefiLlama），不需要任何 API 密钥。"/>
                 <controls:StatusBanner Severity="Info"
                                        IsVisible="{Binding ShowWaitingHint}"
                                        Message="雷达已启用，首次扫描尚未完成：应用启动约 20 秒后开始，也可以点击“立即扫描”。"/>
@@ -67,11 +70,22 @@
 
                 <StackPanel Spacing="{StaticResource DefaultSpacing}" IsVisible="{Binding HasSnapshot}">
 
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="{Binding ScanParametersText}"/>
+                    <controls:StatusBanner Severity="Info"
+                                           IsVisible="{Binding ShowParametersChangedHint}"
+                                           Message="设置已修改，下一次扫描生效。">
+                        <Button Classes="btn-secondary btn-sm"
+                                Content="立即扫描"
+                                Command="{Binding ScanNowCommand}"/>
+                    </controls:StatusBanner>
+
                     <StackPanel Spacing="{StaticResource TinySpacing}">
                         <TextBlock Classes="card-title" Text="资金费与期现基差"/>
                         <TextBlock Classes="caption"
                                    TextWrapping="Wrap"
-                                   Text="按扣费后的净值排序，净年化按单腿名义本金、30 天持有折算。净值为负的也会列出，展开可以看到为什么不能直接套。"/>
+                                   Text="按扣费后的年化排序（同档位内按净值），基数为永续腿名义本金、按 30 天持有折算；它只扣手续费与滑点估算，不含基差漂移、资金费翻转与实付滑点，不是实际到手收益。扣费后为负的也会列出，展开可以看到为什么不能直接套。"/>
                     </StackPanel>
                     <TextBlock Classes="caption"
                                Text="本次扫描没有可比较的跨所费率差或期现基差。"
@@ -79,8 +93,8 @@
                     <ItemsControl ItemsSource="{Binding FundingOpportunities}"
                                   IsVisible="{Binding HasFundingOpportunities}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="arbitrage:ArbitrageOpportunity">
-                                <arbitrageViews:ArbitrageOpportunityRowView/>
+                            <DataTemplate x:DataType="vm:ArbitrageOpportunityRow">
+                                <arbitrageViews:HedgeableOpportunityRowView/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -149,102 +163,6 @@
                         </StackPanel>
                     </controls:CardView>
                 </StackPanel>
-
-                <!-- 参数：立即写入用户设置，下一次扫描生效 -->
-                <Expander Classes="section-card"
-                          Header="雷达参数（粗估输入，下一次扫描生效）"
-                          IsExpanded="False"
-                          HorizontalContentAlignment="Stretch">
-                    <StackPanel Spacing="{StaticResource DefaultSpacing}" Margin="{StaticResource SmallTopMargin}">
-                        <TextBlock Classes="caption"
-                                   TextWrapping="Wrap"
-                                   Text="费率默认取 Binance、Bybit、Hyperliquid 普通用户档里最高的永续吃单费率与 Binance 现货费率（偏保守），请按你自己的费率档位调整。本金与杠杆只影响名义本金、价格冲击与强平距离的估算，不会下单。"/>
-                        <Grid ColumnDefinitions="*,*,*,*"
-                              RowDefinitions="Auto,Auto"
-                              ColumnSpacing="{StaticResource GridGutter}"
-                              RowSpacing="{StaticResource GridGutter}">
-                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="计划本金（USD）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding CapitalUsd, Mode=TwoWay}"
-                                               Minimum="100"
-                                               Maximum="100000000"
-                                               Increment="1000"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="用于推算两条腿的名义本金与 DEX 价格冲击"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="永续腿杠杆（倍）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding Leverage, Mode=TwoWay}"
-                                               Minimum="1"
-                                               Maximum="20"
-                                               Increment="1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="只影响名义本金与强平距离提示；杠杆越高，单边行情下越容易被强平"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="2" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="永续吃单费率（bps）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding PerpTakerFeeBps, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="50"
-                                               Increment="0.5"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="1 bps = 0.01%；按每次开仓或平仓的吃单费率填写"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="3" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="现货吃单费率（bps）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding SpotTakerFeeBps, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="50"
-                                               Increment="0.5"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="期现结构的现货腿与 CEX-DEX 价差的 CEX 一侧使用"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="资金费告警阈值：净年化（%）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding MinNetAnnualizedPercent, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="1000"
-                                               Increment="1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="扣费后的净年化不低于该值时经告警中心上报一次"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="价差告警阈值：净价差（bps）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding MinCexDexNetBps, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="10000"
-                                               Increment="5"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="CEX-DEX 价差扣除全部成本后不低于该值时经告警中心上报一次"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="脱锚阈值（偏离 %）" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding DepegThresholdPercent, Mode=TwoWay}"
-                                               Minimum="0.05"
-                                               Maximum="20"
-                                               Increment="0.1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="稳定币价格偏离 1 美元达到该幅度即判定脱锚并告警"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="3" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="越过阈值时上报告警" Classes="form-label"/>
-                                <ToggleSwitch Width="48"
-                                              HorizontalAlignment="Left"
-                                              IsChecked="{Binding AlertsEnabled, Mode=OneWay}"
-                                              Command="{Binding ToggleAlertsCommand}"
-                                              ToolTip.Tip="关闭后仍可在本页查看，只是不再经告警中心提醒"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-                </Expander>
             </StackPanel>
         </ScrollViewer>
 

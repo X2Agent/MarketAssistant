@@ -1,7 +1,6 @@
 using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Agents.Tools.Crypto;
 using MarketAssistant.Agents.Tools.Models;
-using MarketAssistant.Agents.Tools.Models.Crypto;
 using MarketAssistant.Applications.Charts;
 using MarketAssistant.Applications.Market;
 using MarketAssistant.Applications.Settings;
@@ -10,7 +9,6 @@ using MarketAssistant.Services;
 using MarketAssistant.DataProviders;
 using MarketAssistant.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace TestMarketAssistant.Tools;
@@ -34,6 +32,7 @@ public class CryptoMetricsToolsTest
         services.AddMemoryCache();
         // 注册命名 HttpClient（含 BaseAddress 与弹性策略），与生产配置一致
         services.AddNamedMarketHttpClients();
+        services.AddTestChainTokenMarket();
         // 注册虚拟币指标工具依赖的数据服务（Binance 行情 + CoinGecko 市场指标）
         services.AddSingleton<BinanceMarketDataService>();
         services.AddSingleton<CoinGeckoApiService>();
@@ -65,6 +64,7 @@ public class CryptoMetricsToolsTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // CoinGecko 客户端的限流器是进程级静态的，与其他用到它的测试串行运行以免互相排队超限
     public async Task GetVolumeDistributionAsync_ShouldReturnValidData()
     {
         var service = (CryptoMetricsTools)_serviceProvider!.GetRequiredKeyedService<IFinancialTools>(MarketType.Crypto);
@@ -171,6 +171,7 @@ public class CryptoMetricsToolsTest
 
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // 同上：CoinGecko 限流器是进程级静态的
     public async Task GetMarketMetricsAsync_ShouldReturnValidData()
     {
         var service = (CryptoMetricsTools)_serviceProvider!.GetRequiredKeyedService<IFinancialTools>(MarketType.Crypto);

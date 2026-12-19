@@ -1,7 +1,5 @@
 using System.Security.Cryptography;
-using System.Text;
 using MarketAssistant.Applications.Settings;
-using MarketAssistant.Infrastructure.Core;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
@@ -67,7 +65,19 @@ public class McpService : IAsyncDisposable
         IEnumerable<MCPServerConfig> configs,
         CancellationToken cancellationToken = default)
     {
-        var tools = new List<AITool>();
+        var ownedTools = await GetOwnedAIToolsAsync(configs, cancellationToken).ConfigureAwait(false);
+        return [.. ownedTools.Select(entry => entry.Tool)];
+    }
+
+    /// <summary>
+    /// 与 <see cref="GetAIToolsAsync"/> 共用同一套连接、白名单与跨服务器去重规则，另带每个工具所属的服务器名，
+    /// 供需要在工具结果里标明数据来源的调用方（分析师侧）使用。
+    /// </summary>
+    public async Task<List<(string ServerName, AITool Tool)>> GetOwnedAIToolsAsync(
+        IEnumerable<MCPServerConfig> configs,
+        CancellationToken cancellationToken = default)
+    {
+        var tools = new List<(string ServerName, AITool Tool)>();
         var toolOwners = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var config in configs)
         {
@@ -293,7 +303,7 @@ public class McpService : IAsyncDisposable
     private int AddAllowedTools(
         MCPServerConfig config,
         IReadOnlyList<AITool> availableTools,
-        List<AITool> destination,
+        List<(string ServerName, AITool Tool)> destination,
         Dictionary<string, string> toolOwners)
     {
         // 最小暴露原则：空白名单默认不暴露任何工具，只有显式 AllowAllTools 才放行全部
@@ -331,7 +341,7 @@ public class McpService : IAsyncDisposable
 
             toolOwners.Add(toolName, config.Name);
             _auditLogger.LogToolLoaded(config.Name, toolName, config.Category);
-            destination.Add(tool);
+            destination.Add((config.Name, tool));
             loadedCount++;
         }
 

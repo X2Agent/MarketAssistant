@@ -11,6 +11,11 @@ using CommunityToolkit.Mvvm.Messaging;
 
 namespace MarketAssistant.ViewModels.Trading;
 
+/// <summary>
+/// 单个交易环境的交易监控：状态条（运行状态、资金与风控占用、紧急停止）与持仓挂单。
+/// 绑定一个固定环境的运行时，多个环境各有一个实例、互不影响。
+/// 这里没有启停开关：策略是否在执行由策略分段里每条策略的启动 / 暂停决定（见 <see cref="StrategyConfigViewModel"/>）。
+/// </summary>
 public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
 {
     private const decimal RiskWarningThreshold = 0.8m;
@@ -19,29 +24,27 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
     private readonly CryptoPortfolioService _portfolioService;
     private readonly IExchangeClient _exchangeClient;
     private readonly TradingDataService _dataService;
-    private readonly TradingStrategyService _strategyService;
     private readonly OrderStateSyncService _orderStateSyncService;
     private readonly EmergencyStopService _emergencyStopService;
     private readonly TradingHaltState _haltState;
     private readonly LiquidationRiskEvaluator _liquidationRiskEvaluator;
-    private readonly StrategyPerformanceService _performanceService;
-    private readonly TradingEnvironmentService _environmentService;
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notificationService;
 
-    public ObservableCollection<AssetBalance> Balances { get; } = [];
     public ObservableCollection<ExchangeOrderResult> OpenOrders { get; } = [];
     /// <summary>持仓快照：以交易所为准（含未实现盈亏、标记价、强平价、杠杆）。</summary>
     public ObservableCollection<PositionInfo> Positions { get; } = [];
-    public ObservableCollection<TradingStrategy> ActiveStrategies { get; } = [];
-    /// <summary>合约持仓强平风险（仅合约模式有数据）。</summary>
+    /// <summary>
+    /// 需要关注的合约强平风险（接近 / 紧急级，仅合约模式有数据）。
+    /// 安全级持仓不进列表：它们的强平价已在持仓行里展示，没有需要处理的事。
+    /// </summary>
     public ObservableCollection<LiquidationRiskInfo> LiquidationRisks { get; } = [];
 
     [ObservableProperty] private decimal _totalValueUSDT;
     [ObservableProperty] private bool _isMonitorRunning;
 
-    /// <summary>监控状态标签文案。</summary>
-    public string MonitorStatusText => IsMonitorRunning ? "监控运行中" : "监控未启动";
+    /// <summary>状态条上的运行状态标签：本环境是否有策略正在被执行。</summary>
+    public string MonitorStatusText => IsMonitorRunning ? "策略运行中" : "策略未运行";
 
     partial void OnIsMonitorRunningChanged(bool value) => OnPropertyChanged(nameof(MonitorStatusText));
 
@@ -53,7 +56,7 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private int _remainingDailyTrades;
     [ObservableProperty] private RiskConfig _riskConfig = new();
 
-    /// <summary>合约名义敞口占权益百分比（现货恒为 0）。</summary>
+    /// <summary>合约名义敞口占权益百分比（现货恒为 0，状态条只在合约模式显示）。</summary>
     [ObservableProperty] private decimal _futuresNotionalPercent;
 
     // 派生展示属性（由 RefreshAsync 计算）
@@ -62,55 +65,45 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _isPositionHigh;
 
     /// <summary>
-    /// 币安 API 数据（余额/挂单/持仓快照）本轮刷新是否失败。
+    /// 交易所 API 数据（余额/挂单/持仓快照）本轮刷新是否失败（币安、OKX 等当前场所通用）。
     /// 失败时页面保留上一轮数据并显示陈旧提示——"数据源挂了"必须与"数据是新的"可区分。
     /// </summary>
-    [ObservableProperty] private bool _isBinanceDataStale;
+    [ObservableProperty] private bool _isExchangeDataStale;
 
-    /// <summary>是否存在合约强平风险数据（控制风险卡片显隐）。</summary>
+    /// <summary>是否存在需要关注的强平风险（控制状态条风险标签与持仓分段里风险卡片的显隐）。</summary>
     public bool HasLiquidationRisks => LiquidationRisks.Count > 0;
 
-    /// <summary>合约名义敞口展示文本（现货模式显示"--"）。</summary>
-    public string FuturesNotionalText =>
-        _exchangeClient.IsFutures
-            ? $"{FuturesNotionalPercent:F0}% / {RiskConfig.MaxFuturesNotionalPercent:F0}%"
-            : "--";
+    /// <summary>是否有紧急级强平风险（风险标签由警告色升级为危险色；紧急级会阻止该标的自动加仓）。</summary>
+    public bool HasCriticalLiquidationRisk => LiquidationRisks.Any(risk => risk.IsCritical);
 
-    /// <summary>当前交易环境名称，写进启动 / 紧急停止等确认框，让用户在决策点就看到订单会落到哪里。</summary>
-    private string CurrentEnvironmentText => TradingEnvironmentService.GetModeDisplayName(_environmentService.CurrentMode);
+    /// <summary>本监控绑定的交易环境。</summary>
+    public TradingEnvironment Environment { get; }
 
-    // 说明：交易环境（实盘 / 测试网）由 TradingPageViewModel 在页签栏统一展示，本页不再重复。
+    /// <summary>本环境是否为合约（合约才有名义敞口与强平风险，现货下状态条不显示这两项）。</summary>
+    public bool IsFuturesMode => _exchangeClient.IsFutures;
+
+    // 说明：本环境的名称由 TradingDeskPageViewModel 的环境筛选条展示，本页不再重复。
     // 说明：Human-in-the-Loop 交易确认已上移至应用级 TradeConfirmationService
     // （全局对话框，不依赖本页存活），本 ViewModel 不再订阅 ConfirmationRequested。
 
     public TradeMonitorViewModel(
-        MarketMonitor marketMonitor,
-        CryptoPortfolioService portfolioService,
-        [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
-        TradingDataService dataService,
-        TradingStrategyService strategyService,
-        OrderStateSyncService orderStateSyncService,
+        TradingVenueRuntime runtime,
         EmergencyStopService emergencyStopService,
         TradingHaltState haltState,
-        LiquidationRiskEvaluator liquidationRiskEvaluator,
-        StrategyPerformanceService performanceService,
-        TradingEnvironmentService environmentService,
         IDialogService dialogService,
         INotificationService notificationService,
         ILogger<TradeMonitorViewModel> logger)
         : base(logger)
     {
-        _marketMonitor = marketMonitor;
-        _portfolioService = portfolioService;
-        _exchangeClient = exchangeClient;
-        _dataService = dataService;
-        _strategyService = strategyService;
-        _orderStateSyncService = orderStateSyncService;
+        Environment = runtime.Environment;
+        _marketMonitor = runtime.Monitor;
+        _portfolioService = runtime.Portfolio;
+        _exchangeClient = runtime.ExchangeClient;
+        _dataService = runtime.DataService;
+        _orderStateSyncService = runtime.OrderSync;
         _emergencyStopService = emergencyStopService;
         _haltState = haltState;
-        _liquidationRiskEvaluator = liquidationRiskEvaluator;
-        _performanceService = performanceService;
-        _environmentService = environmentService;
+        _liquidationRiskEvaluator = runtime.Liquidation;
         _dialogService = dialogService;
         _notificationService = notificationService;
 
@@ -120,18 +113,11 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
         // 停机状态是本页横幅与按钮的数据源；首屏加载时刷新
         _haltState.HaltStateChanged += OnHaltStateChanged;
 
-        // 合约 / 现货切换会改变名义敞口的展示，随环境切换刷新
-        _environmentService.ModeChanged += OnTradingModeChanged;
-
-        // 本页为分区仪表盘：空态由各分区自行提示；首屏用骨架，失败用页内失败条（HasError + RetryCommand），
-        // 不用居中浮层，避免盖住紧急停止与风控指标
-        SetRetryCommand(() => RefreshAsync());
-    }
-
-    private void OnTradingModeChanged(TradingMode mode)
-    {
-        // ModeChanged 可能由后台线程触发（如监控停止路径），绑定属性更新必须切回 UI 线程
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(FuturesNotionalText)));
+        // 状态条与持仓分段是分区仪表盘：空态由各分区自行提示；首屏用骨架，失败用页内失败条（HasError + RetryCommand），
+        // 不用居中浮层，避免盖住紧急停止与风控指标。
+        // 首次加载在构造末尾发起（交易台第一次选中策略运行页签时创建），之后只有再次选中才由交易台刷新
+        SetRetryCommand(RefreshAsync);
+        _ = RefreshAsync();
     }
 
     [RelayCommand]
@@ -148,27 +134,18 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
             await _haltState.EnsureLoadedAsync();
             SyncHaltState();
 
-            // 绩效统计走本地数据库，与交易所可用性无关
-            await LoadPerformanceAsync();
-
             // 计算风控指标
             RemainingDailyTrades = Math.Max(0, RiskConfig.MaxDailyTrades - TodayStats.TradeCount);
 
-            // 本地 SQLite 数据不依赖币安 API，独立加载避免被 API 异常连带跳过
+            // 本地 SQLite 数据不依赖交易所 API，独立加载避免被 API 异常连带跳过
             // 持仓展示以交易所快照为准（下方 try 块内），这里只保留本地策略关联信息
 
-            // 以下为币安 HTTP 调用，API 未配置或网络异常时降级处理：
+            // 以下为交易所 HTTP 调用，API 未配置或网络异常时降级处理：
             // 保留上一轮数据并置陈旧标记，让"数据源失败"在 UI 上可感知，而不是伪装成最新数据
-            IsBinanceDataStale = false;
+            IsExchangeDataStale = false;
             try
             {
                 var summary = await _portfolioService.GetAccountBalanceSummaryAsync();
-                Balances.Clear();
-                foreach (var balance in summary.Assets)
-                {
-                    Balances.Add(balance);
-                }
-
                 TotalValueUSDT = summary.TotalValueUSDT;
 
                 // 计算风控百分比指标
@@ -214,11 +191,12 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
                     Positions.Add(position);
                 }
 
-                // 强平风险快照：由周期评估器维护，此处只读取（避免页面刷新触发额外交易所查询）
-                LiquidationRisks.Clear();
-                foreach (var risk in _liquidationRiskEvaluator.LatestRisks)
-                    LiquidationRisks.Add(risk);
+                // 强平风险快照：由周期评估器维护，此处只读取（避免页面刷新触发额外交易所查询）；只留接近 / 紧急级
+                Replace(
+                    LiquidationRisks,
+                    _liquidationRiskEvaluator.LatestRisks.Where(risk => risk.Level != LiquidationRiskLevel.None));
                 OnPropertyChanged(nameof(HasLiquidationRisks));
+                OnPropertyChanged(nameof(HasCriticalLiquidationRisk));
 
                 // 合约名义敞口：现货无杠杆敞口概念，保持 0
                 FuturesNotionalPercent = 0;
@@ -228,7 +206,6 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
                     var notional = exchangePositions.Sum(p =>
                         Math.Abs(p.PositionAmt) * (p.MarkPrice > 0 ? p.MarkPrice : p.EntryPrice));
                     FuturesNotionalPercent = notional / TotalValueUSDT * 100;
-                    OnPropertyChanged(nameof(FuturesNotionalText));
                 }
             }
             catch (Exception ex) when (ex is InvalidOperationException ||
@@ -236,24 +213,16 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
             {
                 // API 未配置场景：BinanceAuthService.EnsureConfigured 抛 InvalidOperationException
                 // 被 BinanceAccountServiceBase 包装为 FriendlyException(InnerException = InvalidOperationException)
-                Logger?.LogWarning("Binance API 未配置，跳过账户余额与未完成订单加载");
-                IsBinanceDataStale = true;
+                Logger?.LogWarning("交易所 API 未配置，跳过账户余额与未完成订单加载");
+                IsExchangeDataStale = true;
             }
             catch (Exception ex) when (ex is FriendlyException ||
                                        ex is HttpRequestException ||
                                        ex.InnerException is HttpRequestException)
             {
                 // API 已配置但网络/请求失败：保留本地数据，仅记录日志
-                Logger?.LogWarning(ex, "Binance API 调用失败，账户余额与未完成订单未刷新");
-                IsBinanceDataStale = true;
-            }
-
-            // 加载活跃策略
-            var activeStrategies = await _strategyService.GetStrategiesByStatusAsync(StrategyStatus.Active);
-            ActiveStrategies.Clear();
-            foreach (var s in activeStrategies)
-            {
-                ActiveStrategies.Add(s);
+                Logger?.LogWarning(ex, "交易所 API 调用失败，账户余额与未完成订单未刷新");
+                IsExchangeDataStale = true;
             }
 
             return true;
@@ -263,7 +232,7 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ShowBalanceDetail()
     {
-        WeakReferenceMessenger.Default.Send(new NavigationMessage("BalanceDetail"));
+        WeakReferenceMessenger.Default.Send(new NavigationMessage("BalanceDetail", Environment));
     }
 
     /// <summary>
@@ -285,40 +254,6 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
         return map;
     }
 
-    [RelayCommand]
-    private async Task ToggleMonitorAsync()
-    {
-        // 停止方向永不二次确认：这是资金安全动作，必须一拨即停。
-        if (!_marketMonitor.IsRunning)
-        {
-            var confirmed = await _dialogService.ShowConfirmationAsync(
-                "启动交易监控",
-                $"当前环境：{CurrentEnvironmentText}\n\n" +
-                "启动后，已启用的策略会在价格条件满足时自动下单。是否继续？",
-                "启动监控",
-                "取消",
-                topmost: true);
-
-            // 取消后必须回推一次，把开关视觉复位到真实状态（IsChecked 是 OneWay 绑定）
-            if (!confirmed)
-            {
-                OnPropertyChanged(nameof(IsMonitorRunning));
-                return;
-            }
-        }
-
-        await SafeExecuteAsync(async () =>
-        {
-            if (_marketMonitor.IsRunning)
-                await _marketMonitor.StopAsync();
-            else
-                await _marketMonitor.StartAsync();
-        }, "切换监控状态");
-
-        // 紧急停止期间 StartAsync 会静默拒绝启动，再对齐一次视觉
-        OnPropertyChanged(nameof(IsMonitorRunning));
-    }
-
     private void OnMonitorStatusChanged(bool isRunning)
     {
         // StatusChanged 由后台线程触发，需切回 UI 线程更新绑定属性
@@ -332,7 +267,6 @@ public partial class TradeMonitorViewModel : ViewModelBase, IDisposable
     {
         _marketMonitor.StatusChanged -= OnMonitorStatusChanged;
         _haltState.HaltStateChanged -= OnHaltStateChanged;
-        _environmentService.ModeChanged -= OnTradingModeChanged;
         GC.SuppressFinalize(this);
     }
 }

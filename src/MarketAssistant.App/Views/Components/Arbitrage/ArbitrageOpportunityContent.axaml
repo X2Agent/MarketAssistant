@@ -1,0 +1,124 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:converters="using:MarketAssistant.Converters"
+             xmlns:arbitrage="using:MarketAssistant.Applications.Arbitrage"
+             mc:Ignorable="d" d:DesignWidth="800"
+             x:Class="MarketAssistant.Views.Components.Arbitrage.ArbitrageOpportunityContent"
+             x:DataType="arbitrage:ArbitrageOpportunity">
+
+    <!-- 套利雷达机会的正文（不含卡片外框，由机会行与带对冲入口的机会行各自包上卡片）：头部讲“是什么机会”（币种 + 类型 + 腿的组合）、结论档位与净值，
+         摘要一句话说明两条腿；结论依据、成本分解、风险与来源默认折叠，净值为负时先把“为什么不能直接套”摆出来 -->
+    <UserControl.Resources>
+        <converters:PriceChangeColorConverter x:Key="NetColorConverter"/>
+    </UserControl.Resources>
+
+    <StackPanel Spacing="{StaticResource SmallSpacing}">
+
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                    <TextBlock Text="{Binding Symbol}"
+                               FontSize="{StaticResource BodySmFontSize}"
+                               FontWeight="{DynamicResource WeightTitle}"
+                               VerticalAlignment="Center"/>
+                    <controls:StatusTag Text="{Binding KindText}" Classes="info"/>
+                    <!-- 结论三档互斥；CEX-DEX 是单次往返、没有可核对的资金费流水，三枚都不出现 -->
+                    <controls:StatusTag Text="值得做" Classes="success" IsVisible="{Binding IsWorthDoing}"/>
+                    <controls:StatusTag Text="可观察" Classes="warning" IsVisible="{Binding IsWatchable}"/>
+                    <controls:StatusTag Text="不建议" Classes="danger" IsVisible="{Binding IsNotAdvisable}"/>
+                    <controls:StatusTag Text="扣费后为负" Classes="warning" IsVisible="{Binding !IsNetPositive}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding Structure}" Classes="caption" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}" VerticalAlignment="Center">
+                <TextBlock Classes="num-lg"
+                           HorizontalAlignment="Right"
+                           Text="{Binding HeadlineText}"
+                           Foreground="{Binding Analysis.NetBps, Converter={StaticResource NetColorConverter}}"/>
+                <TextBlock Classes="caption"
+                           HorizontalAlignment="Right"
+                           Text="{Binding SubHeadlineText}"/>
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Text="{Binding Summary}" Classes="body-sm" TextWrapping="Wrap"/>
+        <!-- 主数字以单腿名义本金为基数；这一行按投入本金折算，期现与跨所才能并排比较（页面排序也按它） -->
+        <TextBlock Text="{Binding CapitalRoeText}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasCapitalRoe}"/>
+
+        <controls:StatusBanner Severity="Warning"
+                               Message="{Binding WhyNotDirectlyText}"
+                               IsVisible="{Binding HasWhyNotDirectly}"/>
+
+        <Expander Classes="inline" Header="结论、成本分解、风险与数据来源" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="{StaticResource SmallSpacing}" Margin="{StaticResource SmallTopMargin}">
+
+                <!-- 结论（决策层）：档位依据、持续性、保本天数、主要风险与容量。
+                     全部取自 ArbitrageVerdict 的展示属性，本页不重算；CEX-DEX 没有结论，整段隐藏。 -->
+                <StackPanel Spacing="{StaticResource TinySpacing}" IsVisible="{Binding HasVerdict}">
+                    <TextBlock Text="结论" Classes="form-label"/>
+                    <TextBlock Classes="body-sm" TextWrapping="Wrap" Text="{Binding Verdict.HeadlineText}"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Verdict.ReasonText}"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Verdict.SustainabilityText}"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Verdict.BreakEvenText}"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Verdict.MainRiskText}"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Verdict.CapacityText}"/>
+                </StackPanel>
+
+                <TextBlock Text="成本分解（粗估）" Classes="form-label"/>
+                <ItemsControl ItemsSource="{Binding Analysis.Costs}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="arbitrage:CostLine">
+                            <StackPanel Spacing="{StaticResource TinySpacing}" Margin="{StaticResource TinyBottomMargin}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                                    <TextBlock Grid.Column="0" Classes="body-sm" Text="{Binding Label}"/>
+                                    <TextBlock Grid.Column="1" Classes="num" Text="{Binding BpsText}"/>
+                                </Grid>
+                                <TextBlock Classes="caption"
+                                           TextWrapping="Wrap"
+                                           Text="{Binding Note}"
+                                           IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="body-sm" TextWrapping="Wrap" Text="{Binding TotalsText}"/>
+                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding NotionalText}"/>
+
+                <!-- 净值只扣上表列出的成本估算；未计入的项必须显式列出来，
+                     否则“扣费后年化”会被读成实际到手收益 -->
+                <controls:StatusBanner Severity="Warning"
+                                       Message="净值只扣上表列出的成本估算，以下项没有计入：基差漂移、资金费翻转、手续费与滑点的实际成交值、跨场所资金划转，以及链上成交的 MEV 与抢跑。费率每期都会变，这里的年化是按当期费率外推，不是实际到手收益。"/>
+
+                <TextBlock Text="风险与注意事项" Classes="form-label"/>
+                <ItemsControl ItemsSource="{Binding Analysis.Risks}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Classes="caption"
+                                       TextWrapping="Wrap"
+                                       Margin="{StaticResource TinyBottomMargin}"
+                                       Text="{Binding StringFormat='• {0}'}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="补充事实" Classes="form-label"/>
+                <ItemsControl ItemsSource="{Binding Analysis.Facts}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Classes="caption"
+                                       TextWrapping="Wrap"
+                                       Margin="{StaticResource TinyBottomMargin}"
+                                       Text="{Binding StringFormat='• {0}'}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding SourcesText}"/>
+            </StackPanel>
+        </Expander>
+    </StackPanel>
+</UserControl>

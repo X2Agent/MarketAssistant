@@ -20,11 +20,20 @@ public static class CryptoSymbolConverter
     /// <param name="symbol">币种代码，支持格式：BTC、BTCUSDT、BTC/USDT、BTC-USDT</param>
     /// <param name="quoteCurrency">计价货币，默认为 USDT</param>
     /// <returns>币安格式交易对（如 BTCUSDT）</returns>
+    /// <exception cref="FriendlyException">
+    /// 含 ':' 的链上代币规范键（<c>{chain}:{address}</c>）不是币安交易对，一律拒绝，
+    /// 使未显式放行链上代币的路径（交易、策略、衍生品数据等）默认 fail-closed。
+    /// </exception>
     public static string ToBinanceFormat(string symbol, string quoteCurrency = "USDT")
     {
         if (string.IsNullOrWhiteSpace(symbol))
         {
             throw new ArgumentException("币种代码不能为空", nameof(symbol));
+        }
+
+        if (symbol.Contains(':'))
+        {
+            throw new FriendlyException($"该功能仅支持币安现货交易对，暂不支持链上代币：{symbol}");
         }
 
         symbol = symbol.Replace("crypto.", "", StringComparison.OrdinalIgnoreCase)

@@ -94,6 +94,7 @@ public class NewsDataToolsTest
     /// </summary>
     [TestMethod]
     [TestCategory("Integration")]
+    [DoNotParallelize] // CoinGecko 客户端的限流器是进程级静态的（别名表经它加载），与其他用到它的测试串行运行以免互相排队超限
     public async Task GetNewsAsync_Crypto_ShouldReturnValidData()
     {
         // Arrange - BTC，CoinTelegraph RSS 免费源

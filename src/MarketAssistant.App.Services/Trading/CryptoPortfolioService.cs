@@ -1,7 +1,5 @@
 using MarketAssistant.Applications.Cache;
-using MarketAssistant.Applications.Crypto;
 using MarketAssistant.DataProviders;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Caching.Memory;
@@ -13,10 +11,9 @@ namespace MarketAssistant.Services.Trading;
 /// 统一封装虚拟币账户资产估值与持仓快照，避免在多个调用点重复拼装账户视图。
 /// </summary>
 public class CryptoPortfolioService(
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     BinanceMarketDataService marketDataService,
     TradingDataService tradingDataService,
-    TradingEnvironmentService environmentService,
     IMemoryCache memoryCache,
     ILogger<CryptoPortfolioService> logger)
 {
@@ -29,7 +26,6 @@ public class CryptoPortfolioService(
     private readonly IExchangeClient _exchangeClient = exchangeClient;
     private readonly BinanceMarketDataService _marketDataService = marketDataService;
     private readonly TradingDataService _tradingDataService = tradingDataService;
-    private readonly TradingEnvironmentService _environmentService = environmentService;
     private readonly IMemoryCache _memoryCache = memoryCache;
     private readonly ILogger<CryptoPortfolioService> _logger = logger;
 
@@ -41,7 +37,7 @@ public class CryptoPortfolioService(
     /// 风控仓位校验、AI 仓位封顶等资金安全路径必须传 false 走实时查询。</param>
     public virtual async Task<AccountBalanceSummary> GetAccountBalanceSummaryAsync(CancellationToken ct = default, bool useCache = true)
     {
-        var cacheKey = CacheKeys.GetCryptoAccountSummaryKey(_environmentService.CurrentMode);
+        var cacheKey = CacheKeys.GetCryptoAccountSummaryKey(_tradingDataService.Environment);
         if (useCache && _memoryCache.TryGetValue(cacheKey, out AccountBalanceSummary? cached) && cached != null)
             return cached;
 

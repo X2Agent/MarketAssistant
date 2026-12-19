@@ -67,7 +67,9 @@ public sealed class ExchangeSymbolFilterCache(IHttpClientFactory httpClientFacto
             var filters = new SymbolFilters
             {
                 StepSize = ParsePositiveDecimal(info.LotSizeFilter?.StepSize),
-                TickSize = ParsePositiveDecimal(info.PriceFilter?.TickSize)
+                TickSize = ParsePositiveDecimal(info.PriceFilter?.TickSize),
+                MinQuantity = ParsePositiveDecimal(info.LotSizeFilter?.MinQty),
+                MinNotional = ParsePositiveDecimal(info.MinNotionalFilter?.MinNotional ?? info.MinNotionalFilter?.Notional)
             };
 
             Cache[cacheKey] = (DateTimeOffset.UtcNow, filters);
@@ -145,6 +147,11 @@ public sealed class ExchangeSymbolFilterCache(IHttpClientFactory httpClientFacto
 
         public ExchangeSymbolFilter? PriceFilter => Filters?.FirstOrDefault(f =>
             string.Equals(f.FilterType, "PRICE_FILTER", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>现货是 NOTIONAL（minNotional），合约是 MIN_NOTIONAL（notional），历史现货还可能是 MIN_NOTIONAL（minNotional）。</summary>
+        public ExchangeSymbolFilter? MinNotionalFilter => Filters?.FirstOrDefault(f =>
+            f.FilterType.Equals("NOTIONAL", StringComparison.OrdinalIgnoreCase)
+            || f.FilterType.Equals("MIN_NOTIONAL", StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class ExchangeSymbolFilter
@@ -157,6 +164,15 @@ public sealed class ExchangeSymbolFilterCache(IHttpClientFactory httpClientFacto
 
         [JsonPropertyName("tickSize")]
         public string? TickSize { get; set; }
+
+        [JsonPropertyName("minQty")]
+        public string? MinQty { get; set; }
+
+        [JsonPropertyName("minNotional")]
+        public string? MinNotional { get; set; }
+
+        [JsonPropertyName("notional")]
+        public string? Notional { get; set; }
     }
 
     /// <summary>
@@ -169,5 +185,11 @@ public sealed class ExchangeSymbolFilterCache(IHttpClientFactory httpClientFacto
 
         /// <summary>PRICE_FILTER tickSize：价格必须是该值的整数倍</summary>
         public decimal? TickSize { get; init; }
+
+        /// <summary>LOT_SIZE minQty：最小下单数量</summary>
+        public decimal? MinQuantity { get; init; }
+
+        /// <summary>NOTIONAL / MIN_NOTIONAL：最小名义金额（USDT）</summary>
+        public decimal? MinNotional { get; init; }
     }
 }

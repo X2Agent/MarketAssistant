@@ -1,4 +1,5 @@
 using MarketAssistant.Agents.Middleware;
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Agents.Trading;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.Logging;
@@ -10,12 +11,14 @@ namespace MarketAssistant.Infrastructure.Factories;
 /// </summary>
 public interface ITradingAgentFactory
 {
-    AIAgent CreateAutomationAgent();
+    /// <summary>创建自动交易 Agent；账户与策略只读工具随所属交易环境创建，由调用方传入。</summary>
+    AIAgent CreateAutomationAgent(ITradingExecutionTools executionTools, IStrategyTools strategyTools);
 }
 
 /// <summary>
 /// 交易 Agent 工厂实现。<see cref="MarketAssistant.Services.Market.MarketContext.CurrentMarket"/> 仅影响界面与分析链路；
-/// 自主交易与工具解析<strong>始终</strong>使用 <see cref="MarketType.Crypto"/> 的 Keyed 注册（现货 Binance），与当前所选市场无关。
+/// 自主交易的行情与技术指标工具<strong>始终</strong>使用 <see cref="MarketType.Crypto"/> 的 Keyed 注册，与当前所选市场无关；
+/// 账户与策略工具随所属交易环境创建，由调用方传入。
 /// </summary>
 public class TradingAgentFactory(
     IServiceProvider serviceProvider,
@@ -26,12 +29,16 @@ public class TradingAgentFactory(
     private readonly IChatClientFactory _chatClientFactory = chatClientFactory;
 
     /// <summary>
-    /// 创建自动交易使用的 <see cref="TradingAgent"/>；工具一律从 <see cref="MarketType.Crypto"/> 解析。
+    /// 创建自动交易使用的 <see cref="TradingAgent"/>；账户与策略工具由调用方给出，其余从 <see cref="MarketType.Crypto"/> 解析。
     /// </summary>
-    public AIAgent CreateAutomationAgent()
+    public AIAgent CreateAutomationAgent(ITradingExecutionTools executionTools, IStrategyTools strategyTools)
     {
         var chatClient = _chatClientFactory.CreateClient();
-        var tools = ResolveToolsFor(typeof(TradingAgent), MarketType.Crypto);
+        var tools = ResolveToolsFor(typeof(TradingAgent), MarketType.Crypto, new Dictionary<Type, object>
+        {
+            [typeof(ITradingExecutionTools)] = executionTools,
+            [typeof(IStrategyTools)] = strategyTools
+        });
 
         var agent = (AIAgent)ActivatorUtilities.CreateInstance(
             ServiceProvider, typeof(TradingAgent), chatClient, tools);

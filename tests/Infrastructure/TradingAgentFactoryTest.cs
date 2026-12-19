@@ -17,10 +17,11 @@ public sealed class TradingAgentFactoryTest
     [TestCategory("Unit")]
     public void CreateAutomationAgent_AllCryptoToolsRegistered_ShouldCreateAgent()
     {
-        using var services = CreateServices(includeTradingTools: true);
+        using var services = CreateServices(includeTechnicalTools: true);
         var factory = CreateFactory(services);
 
-        var agent = factory.CreateAutomationAgent();
+        var agent = factory.CreateAutomationAgent(
+            CreateToolsProvider<ITradingExecutionTools>(), CreateToolsProvider<IStrategyTools>());
 
         Assert.IsNotNull(agent);
         Assert.AreEqual("TradingAgent", agent.Name);
@@ -29,18 +30,19 @@ public sealed class TradingAgentFactoryTest
         Assert.AreEqual(20, functionClient.MaximumIterationsPerRequest);
     }
 
-    // 余额、持仓是决策依据：缺失时拒绝创建 Agent，而不是在看不到账户的情况下决策
+    // 账户与策略工具由调用方按环境传入（类型保证非空）；行情与技术指标仍从 Crypto 注册解析，
+    // 缺失时拒绝创建 Agent，而不是在看不到行情的情况下决策
     [TestMethod]
     [TestCategory("Unit")]
-    public void CreateAutomationAgent_MissingTradingTools_ShouldFailClosed()
+    public void CreateAutomationAgent_MissingMarketDataTools_ShouldFailClosed()
     {
-        using var services = CreateServices(includeTradingTools: false);
+        using var services = CreateServices(includeTechnicalTools: false);
         var factory = CreateFactory(services);
 
-        var exception = Assert.ThrowsExactly<InvalidOperationException>(
-            factory.CreateAutomationAgent);
+        var exception = Assert.ThrowsExactly<InvalidOperationException>(() => factory.CreateAutomationAgent(
+            CreateToolsProvider<ITradingExecutionTools>(), CreateToolsProvider<IStrategyTools>()));
 
-        Assert.Contains(nameof(ITradingExecutionTools), exception.Message);
+        Assert.Contains(nameof(ITechnicalDataTools), exception.Message);
         Assert.Contains(nameof(MarketType.Crypto), exception.Message);
     }
 
@@ -66,24 +68,18 @@ public sealed class TradingAgentFactoryTest
             toolNames);
     }
 
-    private static ServiceProvider CreateServices(bool includeTradingTools)
+    private static ServiceProvider CreateServices(bool includeTechnicalTools)
     {
         var services = new ServiceCollection();
         services.AddKeyedSingleton<IBasicDataTools>(
             MarketType.Crypto,
             CreateToolsProvider<IBasicDataTools>());
-        services.AddKeyedSingleton<ITechnicalDataTools>(
-            MarketType.Crypto,
-            CreateToolsProvider<ITechnicalDataTools>());
-        services.AddKeyedSingleton<IStrategyTools>(
-            MarketType.Crypto,
-            CreateToolsProvider<IStrategyTools>());
 
-        if (includeTradingTools)
+        if (includeTechnicalTools)
         {
-            services.AddKeyedSingleton<ITradingExecutionTools>(
+            services.AddKeyedSingleton<ITechnicalDataTools>(
                 MarketType.Crypto,
-                CreateToolsProvider<ITradingExecutionTools>());
+                CreateToolsProvider<ITechnicalDataTools>());
         }
 
         return services.BuildServiceProvider();

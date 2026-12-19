@@ -13,94 +13,168 @@
         <converters:EnumDescriptionConverter x:Key="EnumDescriptionConverter"/>
     </UserControl.Resources>
 
-    <!-- 本视图只嵌在交易台策略运行页签的「API 密钥设置」手风琴里：手风琴标题已经说明了这一块是什么，
-         所以这里不再重复页面标题，直接给三组内容；外层页面本身可滚动，也不再套一层 ScrollViewer -->
-    <StackPanel Spacing="{StaticResource DefaultSpacing}">
+    <!-- 交易台的二级页面「交易所接入」（从页签栏右侧进入）：配置交易场所、模式与 API 密钥。
+         每个已配置密钥的环境各自独立运行，这里只选「默认环境」，所以它不属于任何一个页签，也不再嵌在策略运行页的折叠卡里。
+         页面级外边距由本页提供（二级页面拿不到交易台的 PagePadding）；返回条上的标题由主窗口渲染，
+         所以页内标题只说明"这里是什么、改了会影响谁"，不是页面标题的重复。 -->
+    <ScrollViewer Padding="{StaticResource PagePadding}">
+        <StackPanel Spacing="{StaticResource DefaultSpacing}">
 
-        <!-- 交易模式选择 -->
-        <controls:CardView>
-            <controls:CardView.Header>
-                <TextBlock Text="交易模式" Classes="card-title"/>
-            </controls:CardView.Header>
-            <StackPanel Spacing="{StaticResource SmallSpacing}">
-                <ComboBox ItemsSource="{Binding TradingModes}"
-                          SelectedItem="{Binding SelectedMode}"
-                          HorizontalAlignment="Stretch">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Converter={StaticResource EnumDescriptionConverter}}"/>
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="交易所接入"/>
+                <TextBlock Classes="caption"
+                           TextWrapping="Wrap"
+                           Text="每个已配置密钥的环境各有自己的策略、持仓与运行状态，互不影响、可以同时运行；这里选中的环境只是默认环境（新建策略与页面筛选默认落在它上面）。密钥按「场所 × 模式」分别保存，点「保存密钥」即立即持久化。"/>
+            </StackPanel>
+
+            <!-- 交易场所与模式选择 -->
+            <controls:CardView>
+                <controls:CardView.Header>
+                    <TextBlock Text="交易场所与模式" Classes="card-title"/>
+                </controls:CardView.Header>
+                <StackPanel Spacing="{StaticResource SmallSpacing}">
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="场所" Classes="form-label"/>
+                        <ComboBox ItemsSource="{Binding Venues}"
+                                  SelectedItem="{Binding SelectedVenue}"
+                                  HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource EnumDescriptionConverter}}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="模式" Classes="form-label"/>
+                        <ComboBox ItemsSource="{Binding TradingModes}"
+                                  SelectedItem="{Binding SelectedMode}"
+                                  HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- 模式名按当前场所显示（OKX 只有合约，避免出现没有意义的"现货"选项） -->
+                                    <TextBlock Text="{Binding Converter={StaticResource EnumDescriptionConverter}}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock Text="{Binding ModeDescription}"
+                               Classes="caption"
+                               TextWrapping="Wrap"/>
+                    <!-- 本页唯一主操作是「保存密钥」；设为默认环境是次要操作 -->
+                    <Button Content="设为默认环境"
+                            Command="{Binding SetDefaultEnvironmentCommand}"
+                            Classes="btn-secondary"
+                            HorizontalAlignment="Left"/>
+                </StackPanel>
+            </controls:CardView>
+
+            <!-- 实盘警告：币安与 OKX 说 API Key 权限，Hyperliquid 说 Agent 钱包的能力边界，文案由 ViewModel 按场所给出 -->
+            <controls:StatusBanner Severity="Danger"
+                                   Message="{Binding LiveModeWarning}"
+                                   IsVisible="{Binding IsLiveMode}"/>
+
+            <!-- 当前所选场所与模式的密钥表单（Hyperliquid 没有 API Key，用下面的 Agent 钱包凭证表单） -->
+            <controls:CardView IsVisible="{Binding !IsHyperliquidSelected}">
+                <controls:CardView.Header>
+                    <TextBlock Text="API 密钥" Classes="card-title"/>
+                </controls:CardView.Header>
+                <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="API Key" Classes="form-label"/>
+                        <TextBox Text="{Binding ApiKey}"
+                                 PlaceholderText="请输入 API Key"
+                                 PasswordChar="●"/>
+                    </StackPanel>
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="Secret Key" Classes="form-label"/>
+                        <TextBox Text="{Binding SecretKey}"
+                                 PlaceholderText="请输入 Secret Key"
+                                 PasswordChar="●"/>
+                    </StackPanel>
+                    <!-- OKX 必需的第三段凭证；币安不需要，隐藏 -->
+                    <StackPanel Spacing="{StaticResource TinySpacing}" IsVisible="{Binding NeedsPassphrase}">
+                        <TextBlock Text="Passphrase" Classes="form-label"/>
+                        <TextBox Text="{Binding Passphrase}"
+                                 PlaceholderText="创建 API Key 时设置的口令"
+                                 PasswordChar="●"/>
+                        <TextBlock Text="OKX 在创建 API Key 时会要求设置一个 Passphrase，它与 Key/Secret 三者缺一不可；签名验证失败时先检查这里。"
+                                   Classes="form-hint"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                        <!-- 保存类操作用次要按钮：本页没有"创建"这类主操作，破坏性操作单独用 btn-danger -->
+                        <Button Content="保存密钥"
+                                Command="{Binding SaveCommand}"
+                                Classes="btn-secondary"/>
+                        <Button Content="清除密钥"
+                                Command="{Binding ClearCommand}"
+                                Classes="btn-danger"/>
+                    </StackPanel>
+                    <TextBlock Text="密钥使用 AES-GCM 加密存储，独立于应用设置，仅保存在本地、不会上传。"
+                               Classes="form-hint"/>
+                </StackPanel>
+            </controls:CardView>
+
+            <!-- Hyperliquid 的凭证是「主账户地址 + Agent 钱包私钥」，保存时联网核对，所以与 API 密钥表单分开 -->
+            <controls:CardView IsVisible="{Binding IsHyperliquidSelected}">
+                <controls:CardView.Header>
+                    <TextBlock Text="Agent 钱包凭证" Classes="card-title"/>
+                </controls:CardView.Header>
+                <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="在 Hyperliquid 网页的 API 页面为本应用生成一个 Agent 钱包，并先为它起一个名称再批准（保存时应用按账户的 Agent 列表核对它），把主账户地址和该 Agent 的私钥填在这里。Agent 只能下单、撤单与调杠杆，不能提现或转账；应用不会要求、也不保存主钱包私钥。"/>
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="{Binding HyperliquidNetworkHint}"/>
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="主账户地址" Classes="form-label"/>
+                        <TextBox Text="{Binding HyperliquidAccountAddress}"
+                                 PlaceholderText="0x…（持有资金的主账户）"/>
+                    </StackPanel>
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="Agent 私钥" Classes="form-label"/>
+                        <TextBox Text="{Binding HyperliquidAgentPrivateKey}"
+                                 PlaceholderText="64 位十六进制，可带 0x 前缀"
+                                 PasswordChar="●"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                        <Button Content="验证并保存"
+                                Command="{Binding SaveHyperliquidCommand}"
+                                Classes="btn-secondary"/>
+                        <Button Content="清除凭证"
+                                Command="{Binding ClearHyperliquidCommand}"
+                                Classes="btn-danger"/>
+                    </StackPanel>
+                    <TextBlock Text="保存时会联网核对：该 Agent 已被主账户批准，且账户为 Manual（标准）模式。Hyperliquid 新账户默认是统一账户，需先在网页的 Account Type 中切换；统一账户与组合保证金暂不支持。私钥加密存放在系统安全存储（Windows DPAPI / macOS 钥匙串 / Linux Secret Service）中，仅保存在本地、不会上传。"
+                               Classes="form-hint"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </controls:CardView>
+
+            <!-- 各模式配置状态 -->
+            <controls:CardView>
+                <controls:CardView.Header>
+                    <TextBlock Text="各模式密钥状态" Classes="card-title"/>
+                </controls:CardView.Header>
+                <ItemsControl ItemsSource="{Binding CredentialStatuses}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CredentialStatus">
+                            <Grid ColumnDefinitions="*,Auto" Margin="{StaticResource TinyVerticalMargin}">
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding DisplayName}"
+                                           VerticalAlignment="Center"/>
+                                <controls:StatusTag Grid.Column="1" Text="已配置" Classes="success"
+                                                    IsVisible="{Binding IsConfigured}"/>
+                                <controls:StatusTag Grid.Column="1" Text="未配置"
+                                                    IsVisible="{Binding !IsConfigured}"/>
+                            </Grid>
                         </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <TextBlock Text="{Binding ModeDescription}"
-                           Classes="caption"
-                           TextWrapping="Wrap"/>
-                <!-- 本页唯一主操作是「保存密钥」；切换模式是次要操作 -->
-                <Button Content="应用此模式"
-                        Command="{Binding ApplyModeCommand}"
-                        Classes="btn-secondary"
-                        HorizontalAlignment="Left"/>
-            </StackPanel>
-        </controls:CardView>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </controls:CardView>
 
-        <!-- 实盘警告 -->
-        <controls:StatusBanner Severity="Danger"
-                               Message="实盘模式将使用真实资金进行交易。请确认 API Key 已在 binance.com 配置正确的权限（仅开启现货/合约交易，不要开启提现权限）。"
-                               IsVisible="{Binding IsLiveMode}"/>
-
-        <!-- 当前所选模式的密钥表单 -->
-        <controls:CardView>
-            <controls:CardView.Header>
-                <TextBlock Text="API 密钥" Classes="card-title"/>
-            </controls:CardView.Header>
-            <StackPanel Spacing="{StaticResource DefaultSpacing}">
-                <StackPanel Spacing="{StaticResource TinySpacing}">
-                    <TextBlock Text="API Key" Classes="form-label"/>
-                    <TextBox Text="{Binding ApiKey}"
-                             PlaceholderText="请输入 API Key"
-                             PasswordChar="●"/>
-                </StackPanel>
-                <StackPanel Spacing="{StaticResource TinySpacing}">
-                    <TextBlock Text="Secret Key" Classes="form-label"/>
-                    <TextBox Text="{Binding SecretKey}"
-                             PlaceholderText="请输入 Secret Key"
-                             PasswordChar="●"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                    <!-- 同一页签内主按钮位留给「创建策略」，保存类操作用次要按钮 -->
-                    <Button Content="保存密钥"
-                            Command="{Binding SaveCommand}"
-                            Classes="btn-secondary"/>
-                    <Button Content="清除密钥"
-                            Command="{Binding ClearCommand}"
-                            Classes="btn-danger"/>
-                </StackPanel>
-                <TextBlock Text="密钥使用 AES-GCM 加密存储，独立于应用设置，仅保存在本地、不会上传。"
-                           Classes="form-hint"/>
-            </StackPanel>
-        </controls:CardView>
-
-        <!-- 各模式配置状态 -->
-        <controls:CardView>
-            <controls:CardView.Header>
-                <TextBlock Text="各模式密钥状态" Classes="card-title"/>
-            </controls:CardView.Header>
-            <ItemsControl ItemsSource="{Binding CredentialStatuses}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:CredentialStatus">
-                        <Grid ColumnDefinitions="*,Auto" Margin="{StaticResource TinyVerticalMargin}">
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding DisplayName}"
-                                       VerticalAlignment="Center"/>
-                            <controls:StatusTag Grid.Column="1" Text="已配置" Classes="success"
-                                                IsVisible="{Binding IsConfigured}"/>
-                            <controls:StatusTag Grid.Column="1" Text="未配置"
-                                                IsVisible="{Binding !IsConfigured}"/>
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </controls:CardView>
-
-    </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

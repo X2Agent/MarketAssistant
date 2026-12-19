@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace MarketAssistant.Services.Agents.MarketAnalysis.Artifacts;
 
 /// <summary>
@@ -20,11 +18,34 @@ public interface IAnalystArtifactStore
 /// </summary>
 public sealed class FileAnalystArtifactStore : IAnalystArtifactStore
 {
+    /// <summary>产物保留期：超期的 Run 目录整个删除，避免 analyst-artifacts 无界增长。</summary>
+    private static readonly TimeSpan RetentionPeriod = TimeSpan.FromDays(30);
+
     private readonly string _rootDirectory;
 
     public FileAnalystArtifactStore(string rootDirectory)
     {
         _rootDirectory = rootDirectory;
+    }
+
+    /// <summary>
+    /// 删除最后写入早于保留期的 Run 目录（随应用启动执行一次），返回删除的 Run 数。
+    /// 根目录在首次保存产物前不存在，此时没有可清理的内容。
+    /// </summary>
+    public int PruneExpired()
+    {
+        if (!Directory.Exists(_rootDirectory))
+            return 0;
+
+        var cutoff = DateTime.UtcNow - RetentionPeriod;
+        var expiredRuns = new DirectoryInfo(_rootDirectory)
+            .EnumerateDirectories()
+            .Where(runDirectory => runDirectory.LastWriteTimeUtc < cutoff)
+            .ToList();
+        foreach (var runDirectory in expiredRuns)
+            runDirectory.Delete(recursive: true);
+
+        return expiredRuns.Count;
     }
 
     public async Task SaveAsync(Guid runId, string analystName, string content, CancellationToken cancellationToken = default)

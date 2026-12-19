@@ -68,16 +68,6 @@ public sealed class ApiHealthMonitor
         }
     }
 
-    /// <summary>清空全部记录（环境切换等场景调用）。</summary>
-    public void Reset()
-    {
-        lock (_sync)
-        {
-            _failures.Clear();
-            _consecutiveFailures = 0;
-        }
-    }
-
     private void PruneLocked(DateTime now)
     {
         while (_failures.Count > 0 && now - _failures.Peek() > Window)

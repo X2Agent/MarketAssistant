@@ -32,22 +32,18 @@ public static class ModelProviderCatalog
             Id: "Zhipu",
             DisplayName: "智谱 AI",
             DefaultEndpoint: "https://open.bigmodel.cn/api/paas/v4",
-            ApiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys"),
+            ApiKeyUrl: "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
+            SupportsModelListing: false),
         new(
             Id: "Qwen",
             DisplayName: "通义千问",
             DefaultEndpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1",
             ApiKeyUrl: "https://dashscope.console.aliyun.com/apiKey"),
         new(
-            Id: "Baichuan",
-            DisplayName: "百川",
-            DefaultEndpoint: "https://api.baichuan-ai.com/v1",
-            ApiKeyUrl: "https://platform.baichuan-ai.com/console/apikey"),
-        new(
             Id: "MiniMax",
             DisplayName: "MiniMax",
-            DefaultEndpoint: "https://api.minimax.io/v1",
-            ApiKeyUrl: "https://platform.minimaxi.com/user-center/basic-information/interface-key"),
+            DefaultEndpoint: "https://api.minimax.cn/v1",
+            ApiKeyUrl: "https://platform.minimax.cn"),
         new(
             Id: "Doubao",
             DisplayName: "字节豆包",
@@ -62,7 +58,7 @@ public static class ModelProviderCatalog
             Id: "PPIO",
             DisplayName: "PPIO 派欧云",
             DefaultEndpoint: "https://api.ppio.com/openai/v1",
-            ApiKeyUrl: "https://console.ppinfra.com/user/token"),
+            ApiKeyUrl: "https://ppio.com/settings/key-management"),
         new(
             Id: "SenseNova",
             DisplayName: "商汤日日新",
@@ -73,7 +69,7 @@ public static class ModelProviderCatalog
             Id: "OpenCodeZen",
             DisplayName: "OpenCode Zen",
             DefaultEndpoint: "https://opencode.ai/zen/v1",
-            ApiKeyUrl: "https://opencode.ai/auth",
+            ApiKeyUrl: "https://opencode.ai/console",
             ModelListingRequiresApiKey: false,
             Policy: OpenCodeZenModelPolicy.Instance),
         new(

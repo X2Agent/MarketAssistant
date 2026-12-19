@@ -31,15 +31,17 @@ public sealed class SignalAlertEvaluatorTest
 
         public Task RaiseAlertClearedAsync(
             AlertSource source, MarketType marketType, string symbol, string title,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            string scope = "", CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<IReadOnlyList<AlertEvent>> GetRecentAlertsAsync(
-            int limit = 200, CancellationToken cancellationToken = default) =>
+            MarketType marketType, int limit = 200, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AlertEvent>>(Raised);
 
-        public Task<int> GetUnreadCountAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> GetUnreadCountAsync(
+            MarketType marketType, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
-        public Task MarkAllReadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task MarkAllReadAsync(
+            MarketType marketType, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     /// <summary>上报即抛异常的桩实现，用于验证 Safe 语义不向外冒泡。</summary>
@@ -60,15 +62,17 @@ public sealed class SignalAlertEvaluatorTest
 
         public Task RaiseAlertClearedAsync(
             AlertSource source, MarketType marketType, string symbol, string title,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            string scope = "", CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<IReadOnlyList<AlertEvent>> GetRecentAlertsAsync(
-            int limit = 200, CancellationToken cancellationToken = default) =>
+            MarketType marketType, int limit = 200, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AlertEvent>>([]);
 
-        public Task<int> GetUnreadCountAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> GetUnreadCountAsync(
+            MarketType marketType, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
-        public Task MarkAllReadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task MarkAllReadAsync(
+            MarketType marketType, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private RecordingAlertCenter _alertCenter = null!;

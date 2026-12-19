@@ -110,7 +110,7 @@ public class ChatClientFactory(
                         $"模型 {modelId} 当前使用的 API 协议尚未接入 {provider.DisplayName}");
                 }
 
-                if (provider.RequiresApiKeyForModel(modelId) && string.IsNullOrWhiteSpace(apiKey))
+                if (provider.RequiresApiKey && string.IsNullOrWhiteSpace(apiKey))
                 {
                     throw new FriendlyException(
                         $"AI 功能未配置：服务商 {provider.DisplayName} 的模型 {modelId} 需要 API Key，请先在设置页面配置");

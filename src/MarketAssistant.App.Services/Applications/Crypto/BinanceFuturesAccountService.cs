@@ -98,6 +98,31 @@ public sealed partial class BinanceFuturesAccountService(
     }
 
     /// <summary>
+    /// 查询某合约自 <paramref name="since"/> 起的资金费流水（收取为正、支付为负）。
+    /// 端点：GET /fapi/v1/income?incomeType=FUNDING_FEE，结果按时间升序，单次最多 1000 条（单合约约 330 天的量），
+    /// 币安只保留最近 3 个月，所以对冲组必须在持有期间逐期累加，不能事后补算。
+    /// </summary>
+    internal async Task<List<BinanceFuturesIncome>> GetFundingIncomeAsync(
+        string symbol, DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        return await ExecuteWithFriendlyErrorsAsync("查询资金费流水", async () =>
+        {
+            var queryString =
+                $"symbol={symbol.ToUpperInvariant()}&incomeType=FUNDING_FEE&startTime={since.ToUnixTimeMilliseconds()}&limit=1000";
+            var signedQuery = await AuthService.SignQueryStringAsync(queryString, cancellationToken);
+
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/fapi/v1/income?{signedQuery}");
+            AuthService.AddAuthHeaders(request);
+
+            using var httpClient = HttpClientFactory.CreateClient(HttpClientName);
+            var response = await httpClient.SendAsync(request, cancellationToken);
+            await EnsureSuccessWithBinanceErrorAsync(response, $"{Label}查询资金费流水", cancellationToken);
+
+            return await response.Content.ReadFromJsonAsync<List<BinanceFuturesIncome>>(cancellationToken) ?? [];
+        });
+    }
+
+    /// <summary>
     /// 设置合约杠杆倍数。
     /// 端点：POST /fapi/v1/leverage
     /// 合约交易前必须设置杠杆，否则使用默认值（通常 20x），有强平风险。
@@ -222,6 +247,20 @@ internal sealed class BinanceFuturesPositionRisk
     public string PositionSide { get; set; } = string.Empty;
 
     public long UpdateTime { get; set; }
+}
+
+/// <summary>
+/// 币安合约收益流水（/fapi/v1/income）：这里只取资金费（FUNDING_FEE），收取为正、支付为负。
+/// </summary>
+internal sealed class BinanceFuturesIncome
+{
+    public string Symbol { get; set; } = string.Empty;
+
+    /// <summary>金额，USDT 本位合约以 USDT 计。</summary>
+    public string Income { get; set; } = string.Empty;
+
+    /// <summary>结算时间（毫秒时间戳）。</summary>
+    public long Time { get; set; }
 }
 
 #endregion

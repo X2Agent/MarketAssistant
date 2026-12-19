@@ -4,19 +4,20 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.AlertCenter;
 using MarketAssistant.Services.Market;
+using MarketAssistant.ViewModels.Trading;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.ViewModels;
 
 /// <summary>
-/// 告警历史 ViewModel：从统一告警中心加载最近告警事件，支持按级别/标的关键词筛选、
-/// 手动刷新、全部标记已读，以及对带标的历史告警一键转 AI 归因研判。
+/// 告警历史 ViewModel：从统一告警中心加载当前市场的最近告警事件，支持按级别/标的关键词筛选、
+/// 手动刷新、全部标记已读，以及对套利雷达机会告警一键查看雷达。
 /// 随告警页创建，页面销毁时解除订阅。
 /// </summary>
 public partial class AlertHistoryViewModel : ViewModelBase, IDisposable
 {
     private readonly IAlertCenterService _alertCenterService;
-    private readonly MarketContext? _marketContext;
+    private readonly MarketContext _marketContext;
     private readonly List<AlertEvent> _allAlerts = [];
     private bool _disposed;
 
@@ -34,17 +35,6 @@ public partial class AlertHistoryViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private AlertLevelFilterOption? _selectedLevelFilter;
 
-    /// <summary>市场筛选项（MarketType 为 null 表示全部市场）。</summary>
-    public ObservableCollection<MarketFilterOption> MarketFilters { get; } =
-    [
-        new("全部市场", null),
-        new("A股", MarketType.AShare),
-        new("虚拟币", MarketType.Crypto)
-    ];
-
-    [ObservableProperty]
-    private MarketFilterOption? _selectedMarketFilter;
-
     /// <summary>标的关键词（匹配标的代码或告警标题，忽略大小写）。</summary>
     [ObservableProperty]
     private string _symbolFilterText = string.Empty;
@@ -55,17 +45,30 @@ public partial class AlertHistoryViewModel : ViewModelBase, IDisposable
 
     public AlertHistoryViewModel(
         IAlertCenterService alertCenterService,
-        MarketContext? marketContext = null,
+        MarketContext marketContext,
         ILogger? logger = null)
         : base(logger)
     {
         _alertCenterService = alertCenterService;
         _marketContext = marketContext;
         SelectedLevelFilter = LevelFilters[0];
-        SelectedMarketFilter = MarketFilters[0];
         EmptyMessage = "暂无告警记录";
         SetRetryCommand(() => LoadAlertsAsync());
         _alertCenterService.AlertsChanged += OnAlertsChanged;
+        SubscribeToMarketChanges(marketContext);
+        _ = LoadAlertsAsync();
+    }
+
+    protected override void OnMarketChanged(MarketType newMarket)
+    {
+        if (_disposed)
+            return;
+
+        // 历史只展示当前市场：丢弃上一市场的在途结果与残留列表，回到首屏骨架而不是假空态
+        InvalidateActiveLoad();
+        ResetLoadState();
+        _allAlerts.Clear();
+        Alerts.Clear();
         _ = LoadAlertsAsync();
     }
 
@@ -82,54 +85,41 @@ public partial class AlertHistoryViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task RefreshAsync() => await LoadAlertsAsync();
 
-    /// <summary>全部标记已读（同时清除导航未读徽标）。</summary>
+    /// <summary>全部标记已读（当前市场；同时清除导航未读徽标）。</summary>
     [RelayCommand]
     private async Task MarkAllReadAsync()
-        => await SafeExecuteAsync(() => _alertCenterService.MarkAllReadAsync(), "标记告警已读");
+        => await SafeExecuteAsync(
+            () => _alertCenterService.MarkAllReadAsync(_marketContext.CurrentMarket),
+            "标记告警已读");
 
     /// <summary>
-    /// 一键转 AI 归因：跳转多分析师研判页分析该告警标的。
-    /// 告警归属市场与当前市场不一致时先切换市场，保证分析链路解析到正确市场的数据服务。
+    /// 套利雷达机会告警一键跳转交易台的套利雷达页签核对；只是导航，雷达没有任何下单入口。
+    /// 历史只含当前市场的告警，点击时市场必然一致。
     /// </summary>
     [RelayCommand]
-    private void AskAiAttribution(AlertEvent? alert)
-    {
-        if (alert is null || !alert.HasSymbol)
-            return;
-
-        if (_marketContext != null && alert.MarketType != _marketContext.CurrentMarket)
-        {
-            Logger?.LogInformation(
-                "告警 AI 归因切换市场: {From} → {To}", _marketContext.CurrentMarket, alert.MarketType);
-            _marketContext.SwitchMarket(alert.MarketType);
-        }
-
-        WeakReferenceMessenger.Default.Send(
-            new NavigationMessage("Analysis", new AssetNavigationParameter(alert.Symbol, string.Empty)));
-        Logger?.LogInformation("告警转 AI 归因: {Symbol}, 告警标题: {Title}", alert.Symbol, alert.Title);
-    }
+    private void ShowRadar(AlertEvent alert)
+        => WeakReferenceMessenger.Default.Send(new NavigationMessage("Trading", TradingDeskTab.Radar));
 
     partial void OnSelectedLevelFilterChanged(AlertLevelFilterOption? value) => ApplyFilter();
 
-    partial void OnSelectedMarketFilterChanged(MarketFilterOption? value) => ApplyFilter();
-
     partial void OnSymbolFilterTextChanged(string value) => ApplyFilter();
 
-    /// <summary>加载最近告警（新→旧），保留全量副本供筛选。</summary>
+    /// <summary>加载当前市场的最近告警（新→旧），保留全量副本供级别/关键词筛选。</summary>
     private async Task LoadAlertsAsync()
     {
         if (_disposed)
             return;
 
+        var market = _marketContext.CurrentMarket;
         await LoadAsync(async _ =>
         {
-            var alerts = await _alertCenterService.GetRecentAlertsAsync(200);
-            if (_disposed)
-                return _allAlerts.Count > 0;
+            var alerts = await _alertCenterService.GetRecentAlertsAsync(market, 200);
+            if (_disposed || market != _marketContext.CurrentMarket)
+                return false;
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (_disposed)
+                if (_disposed || market != _marketContext.CurrentMarket)
                     return;
 
                 _allAlerts.Clear();
@@ -173,8 +163,7 @@ public partial class AlertHistoryViewModel : ViewModelBase, IDisposable
         => AlertHistoryFilter.Matches(
             alert,
             SelectedLevelFilter?.Level,
-            SymbolFilterText,
-            SelectedMarketFilter?.MarketType);
+            SymbolFilterText);
 
     public void Dispose()
     {
@@ -183,6 +172,7 @@ public partial class AlertHistoryViewModel : ViewModelBase, IDisposable
 
         _disposed = true;
         _alertCenterService.AlertsChanged -= OnAlertsChanged;
+        UnsubscribeFromMarketChanges(_marketContext);
         GC.SuppressFinalize(this);
     }
 }

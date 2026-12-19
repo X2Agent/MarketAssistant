@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using MarketAssistant.Trading.Models;
+using MarketAssistant.ViewModels;
 using MarketAssistant.ViewModels.Home;
 using MarketAssistant.Views.Windows;
 
@@ -9,7 +10,7 @@ namespace MarketAssistant.Services.Dialog;
 
 /// <summary>
 /// Avalonia 平台的对话框服务，UI 模板定义在 <see cref="MessageDialogWindow"/>、
-/// <see cref="TradeApprovalWindow"/> 与 <see cref="InputDialogWindow"/>，
+/// <see cref="TradeApprovalWindow"/>、<see cref="HedgeApprovalWindow"/> 与 <see cref="InputDialogWindow"/>，
 /// 本类仅负责窗口创建、UI 线程切换与结果回传。
 /// </summary>
 public class DialogService : IDialogService, IWindowService
@@ -77,6 +78,27 @@ public class DialogService : IDialogService, IWindowService
 
         // 置顶：主窗口可能被全屏应用遮挡，非置顶的确认框会静默等到超时被拒绝
         var window = new TradeApprovalWindow { Topmost = true };
+        window.SetContent(request);
+        using var cancelRegistration = ct.Register(() => Dispatcher.UIThread.Post(() => window.Close()));
+        await window.ShowDialog(owner);
+        return window.Approved;
+    }
+
+    /// <summary>
+    /// 显示对冲开仓批准对话框。语义与 <see cref="ShowTradeApprovalAsync"/> 相同：取消令牌触发时主动关闭窗口（视为拒绝），
+    /// 只有点击“批准”才返回 true；拒绝、Esc、关闭窗口、超时或无活动窗口均为 false。
+    /// </summary>
+    public async Task<bool> ShowHedgeApprovalAsync(HedgeApprovalRequest request, CancellationToken ct = default)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return await Dispatcher.UIThread.InvokeAsync(() => ShowHedgeApprovalAsync(request, ct));
+        }
+
+        var owner = GetActiveWindow();
+        if (owner == null) return false;
+
+        var window = new HedgeApprovalWindow { Topmost = true };
         window.SetContent(request);
         using var cancelRegistration = ct.Register(() => Dispatcher.UIThread.Post(() => window.Close()));
         await window.ShowDialog(owner);

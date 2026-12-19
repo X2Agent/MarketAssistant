@@ -10,7 +10,6 @@ using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace TestMarketAssistant.Application;
@@ -19,6 +18,7 @@ namespace TestMarketAssistant.Application;
 /// IHomeAssetService 接口测试（覆盖 A股 和 虚拟币 实现）
 /// </summary>
 [TestClass]
+[DoNotParallelize] // 各用例共享真实 market.db 的 recent_assets，Cleanup 的清空会抹掉并行用例正在写入的数据
 public class HomeAssetServiceTest
 {
     private ServiceProvider? _serviceProvider;
@@ -34,6 +34,7 @@ public class HomeAssetServiceTest
         services.AddHttpClient();
         services.AddTestMarketDataHttpClients();
         services.AddMemoryCache();
+        services.AddTestChainTokenMarket();
         services.AddLogging();
         services.AddSingleton<IUserSettingService, UserSettingService>();
         services.AddSingleton<MarketContext>();

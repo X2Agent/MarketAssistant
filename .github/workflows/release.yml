@@ -33,13 +33,13 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Restore dependencies
-        run: dotnet restore MarketAssistant.slnx
+        run: dotnet restore tests/TestMarketAssistant.csproj
 
-      - name: Build solution
-        run: dotnet build MarketAssistant.slnx -c Debug --no-restore
+      - name: Build Debug test project
+        run: dotnet build tests/TestMarketAssistant.csproj -c Debug --no-restore
 
       - name: Run unit tests
-        run: dotnet test tests/TestMarketAssistant.csproj -c Debug --no-build -s tests/unit.runsettings --logger "trx;LogFileName=test-results.trx"
+        uses: ./.github/actions/unit-tests
 
   # Windows 构建
   build-windows:

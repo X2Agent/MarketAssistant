@@ -14,11 +14,11 @@ public static class AssetDataExtensions
     /// <param name="value">原始数值（为 0 时跳过）</param>
     /// <param name="decimals">保留小数位数，默认 2</param>
     /// <param name="divisor">除数（用于单位换算，如分→元），默认 1 表示不换算</param>
-    public static void AddIfNotZero(this Dictionary<string, object> data, string key, decimal value, int decimals = 2, decimal divisor = 1)
+    public static void AddIfNotZero(this Dictionary<string, object> data, string key, decimal? value, int decimals = 2, decimal divisor = 1)
     {
-        if (value != 0)
+        if (value is { } number && number != 0)
         {
-            var convertedValue = divisor != 1 ? value / divisor : value;
+            var convertedValue = divisor != 1 ? number / divisor : number;
             data[key] = Math.Round(convertedValue, decimals);
         }
     }

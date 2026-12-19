@@ -23,6 +23,10 @@ public class DexScreenerPair
     [JsonPropertyName("url")]
     public string Url { get; set; } = string.Empty;
 
+    /// <summary>交易对地址；Curve 类池是 <c>池-代币-代币</c> 的复合串，向 DexScreener 批量取价时可原样使用。</summary>
+    [JsonPropertyName("pairAddress")]
+    public string PairAddress { get; set; } = string.Empty;
+
     [JsonPropertyName("baseToken")]
     public DexScreenerToken BaseToken { get; set; } = new();
 
@@ -49,6 +53,14 @@ public class DexScreenerPair
 
     [JsonPropertyName("pairCreatedAt")]
     public long? PairCreatedAt { get; set; }
+
+    /// <summary>各时间窗口的买卖笔数。</summary>
+    [JsonPropertyName("txns")]
+    public DexScreenerTxns? Txns { get; set; }
+
+    /// <summary>代币自报的官网与社交平台（仅部分交易对有）。</summary>
+    [JsonPropertyName("info")]
+    public DexScreenerInfo? Info { get; set; }
 }
 
 public class DexScreenerToken
@@ -56,11 +68,64 @@ public class DexScreenerToken
     [JsonPropertyName("address")]
     public string Address { get; set; } = string.Empty;
 
+    /// <summary>链上自报名称：可被任意构造，反序列化时已清洗为单行并截断。</summary>
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(UntrustedTextConverter))]
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>链上自报符号：可被任意构造，反序列化时已清洗为单行并截断。</summary>
     [JsonPropertyName("symbol")]
+    [JsonConverter(typeof(UntrustedTextConverter))]
     public string Symbol { get; set; } = string.Empty;
+}
+
+public class DexScreenerTxns
+{
+    [JsonPropertyName("m5")]
+    public DexScreenerTxnCount? M5 { get; set; }
+
+    [JsonPropertyName("h1")]
+    public DexScreenerTxnCount? H1 { get; set; }
+
+    [JsonPropertyName("h6")]
+    public DexScreenerTxnCount? H6 { get; set; }
+
+    [JsonPropertyName("h24")]
+    public DexScreenerTxnCount? H24 { get; set; }
+}
+
+public class DexScreenerTxnCount
+{
+    [JsonPropertyName("buys")]
+    public int? Buys { get; set; }
+
+    [JsonPropertyName("sells")]
+    public int? Sells { get; set; }
+}
+
+public class DexScreenerInfo
+{
+    [JsonPropertyName("websites")]
+    public List<DexScreenerWebsite>? Websites { get; set; }
+
+    [JsonPropertyName("socials")]
+    public List<DexScreenerSocial>? Socials { get; set; }
+}
+
+public class DexScreenerWebsite
+{
+    [JsonPropertyName("url")]
+    public string? Url { get; set; }
+}
+
+public class DexScreenerSocial
+{
+    /// <summary>平台名称（twitter / telegram / discord 等，代币自报）。</summary>
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
+
+    [JsonPropertyName("url")]
+    public string? Url { get; set; }
 }
 
 public class DexScreenerVolume
@@ -123,10 +188,14 @@ public class GoPlusResponse<TSecurity>
 /// </summary>
 public class GoPlusTokenSecurity
 {
+    /// <summary>链上自报符号：可被任意构造，反序列化时已清洗为单行并截断。</summary>
     [JsonPropertyName("token_symbol")]
+    [JsonConverter(typeof(UntrustedTextConverter))]
     public string? TokenSymbol { get; set; }
 
+    /// <summary>链上自报名称：可被任意构造，反序列化时已清洗为单行并截断。</summary>
     [JsonPropertyName("token_name")]
+    [JsonConverter(typeof(UntrustedTextConverter))]
     public string? TokenName { get; set; }
 
     [JsonPropertyName("is_open_source")]
@@ -221,6 +290,33 @@ public class GoPlusTokenSecurity
 
     [JsonPropertyName("other_potential_risks")]
     public string? OtherPotentialRisks { get; set; }
+
+    /// <summary>前十大持有者（最多 10 个）；缺失表示未知，不是“无持有者”。</summary>
+    [JsonPropertyName("holders")]
+    public List<GoPlusHolder>? Holders { get; set; }
+
+    /// <summary>前十大 LP 持有者（最多 10 个）；缺失表示未知。</summary>
+    [JsonPropertyName("lp_holders")]
+    public List<GoPlusHolder>? LpHolders { get; set; }
+}
+
+/// <summary>
+/// 持有者条目（代币持有者与 LP 持有者共用）：percent 为占总量的 0~1 小数字符串，
+/// is_contract / is_locked 为 0/1 数字（统一用 int? 承接，依赖 AllowReadingFromString）。
+/// </summary>
+public class GoPlusHolder
+{
+    [JsonPropertyName("address")]
+    public string? Address { get; set; }
+
+    [JsonPropertyName("is_contract")]
+    public int? IsContract { get; set; }
+
+    [JsonPropertyName("percent")]
+    public string? Percent { get; set; }
+
+    [JsonPropertyName("is_locked")]
+    public int? IsLocked { get; set; }
 }
 
 /// <summary>主流中心化交易所上线标记：listed 为 "1" 表示已上线，官方称此时其他风险提示通常可忽略。</summary>

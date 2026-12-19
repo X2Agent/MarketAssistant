@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using MarketAssistant.Applications.AlertCenter;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
 
@@ -75,7 +73,8 @@ public sealed class RiskAlertEvaluator(
                 Source = AlertSource.Risk,
                 Title = "账户回撤接近熔断阈值",
                 Content = $"当前回撤 {drawdownPercent:F1}%，熔断阈值 {config.MaxDrawdownPercent:F0}%（预警线 80%），请关注仓位风险",
-                TradingImpact = AlertTradingImpact.None
+                TradingImpact = AlertTradingImpact.None,
+                Scope = _dataService.EnvironmentKey
             }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -105,7 +104,8 @@ public sealed class RiskAlertEvaluator(
                 Source = AlertSource.Risk,
                 Title = $"策略信号被风控拒绝（{strategy.Type}）",
                 Content = $"{reason}。策略已自动暂停，请检查风控配置或持仓状态",
-                TradingImpact = AlertTradingImpact.None
+                TradingImpact = AlertTradingImpact.None,
+                Scope = _dataService.EnvironmentKey
             }).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -114,7 +114,7 @@ public sealed class RiskAlertEvaluator(
         }
     }
 
-    /// <summary>行情连接中断：Critical 告警（重复中断由告警中心 5 分钟合并窗口去重）。</summary>
+    /// <summary>行情连接中断：Critical 告警（重复中断由告警中心 5 分钟合并窗口去重）。告警归属本环境自己的行情连接。</summary>
     public async Task NotifyConnectionInterruptedSafeAsync()
     {
         _connectionAlertActive = true;
@@ -127,8 +127,9 @@ public sealed class RiskAlertEvaluator(
                 Level = AlertLevel.Critical,
                 Source = AlertSource.System,
                 Title = "行情连接中断",
-                Content = "Binance WebSocket 连接中断，正在自动重连。中断期间止损/止盈等策略可能无法及时执行",
-                TradingImpact = AlertTradingImpact.None
+                Content = $"{TradingEnvironmentService.GetDisplayName(_dataService.Environment)} 行情连接中断，正在自动重连。中断期间止损/止盈等策略可能无法及时执行",
+                TradingImpact = AlertTradingImpact.None,
+                Scope = _dataService.EnvironmentKey
             }).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -153,7 +154,8 @@ public sealed class RiskAlertEvaluator(
                 Level = AlertLevel.Info,
                 Source = AlertSource.System,
                 Title = "行情连接恢复",
-                Content = "Binance WebSocket 连接已恢复，策略监控继续运行"
+                Content = $"{TradingEnvironmentService.GetDisplayName(_dataService.Environment)} 行情连接已恢复，策略监控继续运行",
+                Scope = _dataService.EnvironmentKey
             }).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -177,7 +179,7 @@ public sealed class RiskAlertEvaluator(
                 Level = AlertLevel.Critical,
                 Source = AlertSource.System,
                 Title = "交易已紧急停止",
-                Content = $"全部策略已停止，新订单会被拒绝：{reason}。请在交易监控页解除紧急停止后逐个重新启用策略"
+                Content = $"全部策略已停止，新订单会被拒绝：{reason}。请在交易台「策略运行」页签解除紧急停止后逐个重新启用策略"
             }).ConfigureAwait(false);
         }
         catch (Exception ex)

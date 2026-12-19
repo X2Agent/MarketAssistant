@@ -22,7 +22,9 @@ public sealed class RiskConfigRepositoryTest
     [TestCleanup]
     public void TestCleanup()
     {
-        SqliteConnection.ClearAllPools();
+        // 只清本库的连接池：ClearAllPools 是进程级的，会释放并行运行的其他测试正在使用的连接
+        using (var connection = new SqliteConnection($"Data Source={_dbPath}"))
+            SqliteConnection.ClearPool(connection);
         if (File.Exists(_dbPath))
             File.Delete(_dbPath);
     }
@@ -63,13 +65,7 @@ public sealed class RiskConfigRepositoryTest
 
     private RiskConfigRepository CreateRepository()
     {
-        var settingService = new Mock<IUserSettingService>();
-        settingService.SetupGet(s => s.CurrentSetting)
-            .Returns(new UserSetting { CryptoTradingMode = TradingMode.LiveSpot });
-        var environment = new TradingEnvironmentService(
-            settingService.Object,
-            Mock.Of<IMarketMonitorProvider>(),
-            NullLogger<TradingEnvironmentService>.Instance);
+        var environment = new TradingEnvironment(TradingVenue.Binance, TradingMode.LiveSpot);
         var schema = new TradingSchemaInitializer(NullLogger.Instance, _dbPath);
         return new RiskConfigRepository(schema, environment, NullLogger.Instance);
     }

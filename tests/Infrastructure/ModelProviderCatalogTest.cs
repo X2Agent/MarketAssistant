@@ -59,11 +59,11 @@ public class ModelProviderCatalogTest
             DefaultEndpoint: "https://example.com/v1",
             ApiKeyUrl: null);
 
-        Assert.IsTrue(remoteProvider.RequiresApiKeyForModel("paid-model"));
-        Assert.IsTrue(remoteProvider.RequiresApiKeyForModel("model-free"));
-        Assert.IsTrue(remoteProvider.RequiresApiKeyForModel(null));
-        Assert.IsFalse(GetProvider("Ollama").RequiresApiKeyForModel("any-local-model"));
-        Assert.IsTrue(GetProvider("Qwen").RequiresApiKeyForModel("qwen-model-free"));
+        Assert.IsTrue(remoteProvider.RequiresApiKey);
+        Assert.IsTrue(remoteProvider.RequiresApiKey);
+        Assert.IsTrue(remoteProvider.RequiresApiKey);
+        Assert.IsFalse(GetProvider("Ollama").RequiresApiKey);
+        Assert.IsTrue(GetProvider("Qwen").RequiresApiKey);
         Assert.AreEqual(ModelApiProtocol.OpenAIChatCompletions, GetProvider("Qwen").GetProtocol("qwen3.7-plus"));
     }
 
@@ -111,8 +111,12 @@ public class ModelProviderCatalogTest
     public void DocumentedProviderEndpoints_ShouldRemainCurrent()
     {
         Assert.AreEqual("https://api.ppio.com/openai/v1", GetProvider("PPIO").DefaultEndpoint);
-        Assert.AreEqual("https://api.minimax.io/v1", GetProvider("MiniMax").DefaultEndpoint);
+        Assert.AreEqual("https://api.minimax.cn/v1", GetProvider("MiniMax").DefaultEndpoint);
         Assert.AreEqual("https://token.sensenova.cn/v1", GetProvider("SenseNova").DefaultEndpoint);
+        Assert.AreEqual("https://bigmodel.cn/usercenter/proj-mgmt/apikeys", GetProvider("Zhipu").ApiKeyUrl);
+        Assert.AreEqual("https://ppio.com/settings/key-management", GetProvider("PPIO").ApiKeyUrl);
+        Assert.AreEqual("https://opencode.ai/console", GetProvider("OpenCodeZen").ApiKeyUrl);
+        Assert.IsFalse(GetProvider("Zhipu").SupportsModelListing);
     }
 
     [TestMethod]
@@ -121,6 +125,7 @@ public class ModelProviderCatalogTest
     {
         Assert.IsNull(ModelProviderCatalog.GetProvider("Perplexity"));
         Assert.IsNull(ModelProviderCatalog.GetProvider("HuaweiCloud"));
+        Assert.IsNull(ModelProviderCatalog.GetProvider("Baichuan"));
     }
 
     [TestMethod]
@@ -132,7 +137,8 @@ public class ModelProviderCatalogTest
         Assert.IsInstanceOfType<OpenCodeZenModelPolicy>(provider.Policy);
         Assert.AreEqual(ModelApiProtocol.OpenAIChatCompletions, provider.GetProtocol("deepseek-v4-flash"));
         Assert.AreEqual(ModelApiProtocol.OpenAIChatCompletions, provider.GetProtocol("kimi-k3"));
-        Assert.AreEqual(ModelApiProtocol.OpenAIChatCompletions, provider.GetProtocol("big-pickle"));
+        Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("big-pickle"));
+        Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("deepseek-v4-flash-free"));
         Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("grok-4.5"));
         Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("gpt-5.6-sol"));
         Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("claude-sonnet-5"));
@@ -143,16 +149,17 @@ public class ModelProviderCatalogTest
 
     [TestMethod]
     [TestCategory("Unit")]
-    public void OpenCodeZen_ShouldUseFreeSuffixForAnonymousModels()
+    public void OpenCodeZen_ShouldRejectFreeModelsAndRequireApiKeyForAllModels()
     {
         var provider = GetProvider("OpenCodeZen");
 
         Assert.IsTrue(provider.RequiresApiKey);
-        Assert.IsFalse(provider.RequiresApiKeyForModel("deepseek-v4-flash-free"));
-        Assert.IsFalse(provider.RequiresApiKeyForModel("MIMO-V2.5-FREE"));
-        Assert.IsFalse(provider.RequiresApiKeyForModel("big-pickle"));
-        Assert.IsTrue(provider.RequiresApiKeyForModel("deepseek-v4-flash"));
-        Assert.IsTrue(provider.RequiresApiKeyForModel("deepseek-v4-flash-free-preview"));
+        Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("deepseek-v4-flash-free"));
+        Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("MIMO-V2.5-FREE"));
+        Assert.AreEqual(ModelApiProtocol.Unsupported, provider.GetProtocol("big-pickle"));
+        Assert.IsTrue(provider.RequiresApiKey);
+        Assert.IsTrue(provider.RequiresApiKey);
+        Assert.IsTrue(provider.RequiresApiKey);
         Assert.IsFalse(provider.ModelListingRequiresApiKey);
         Assert.IsTrue(provider.CanListModels(null));
         Assert.IsFalse(GetProvider("DeepSeek").CanListModels(null));

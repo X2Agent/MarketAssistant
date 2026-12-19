@@ -1,9 +1,5 @@
 using System.Text.Json;
-using MarketAssistant.Applications.Settings;
-using MarketAssistant.Services.Settings;
 using MarketAssistant.Services.Trading;
-using MarketAssistant.Services.Trading.Exchanges;
-using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -19,34 +15,13 @@ public sealed class StrategyEngineTriggerTest
 {
     private const string Symbol = "BTCUSDT";
 
-    /// <summary>
-    /// 触发评估路径不应创建 MarketMonitor，一旦创建立即失败。
-    /// </summary>
-    private sealed class ThrowingMarketMonitorProvider : IMarketMonitorProvider
-    {
-        public MarketMonitor GetMonitor()
-            => throw new InvalidOperationException("触发评估测试中不应创建 MarketMonitor");
-    }
-
     private static (StrategyEngine Engine, Mock<TradingDataService> Data, Mock<TradingStrategyService> Strategies) CreateEngine()
     {
-        var settingService = new Mock<IUserSettingService>();
-        settingService.SetupGet(service => service.CurrentSetting).Returns(new UserSetting());
-
-        var environment = new TradingEnvironmentService(
-            settingService.Object,
-            new ThrowingMarketMonitorProvider(),
-            NullLogger<TradingEnvironmentService>.Instance);
+        var environment = new TradingEnvironment(TradingVenue.Binance, TradingMode.LiveSpot);
 
         var data = new Mock<TradingDataService>(environment, NullLogger<TradingDataService>.Instance);
         var strategies = new Mock<TradingStrategyService>(data.Object);
-        // RoutingExchangeClient 为 sealed，使用真实实例：触发评估路径不会调用交易所客户端
-        var exchange = new RoutingExchangeClient(
-            environment, new Dictionary<TradingMode, IExchangeClient>(), new ApiHealthMonitor());
-
-        var engine = new StrategyEngine(
-            data.Object, strategies.Object, exchange, environment,
-            NullLogger<StrategyEngine>.Instance);
+        var engine = new StrategyEngine(data.Object, strategies.Object, NullLogger<StrategyEngine>.Instance);
         return (engine, data, strategies);
     }
 

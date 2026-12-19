@@ -1,0 +1,135 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dialog="using:MarketAssistant.Services.Dialog"
+        xmlns:controls="using:MarketAssistant.Views.Controls"
+        xmlns:converters="using:MarketAssistant.Converters"
+        x:Class="MarketAssistant.Views.Windows.HedgeApprovalWindow"
+        x:DataType="dialog:HedgeApprovalRequest"
+        Title="对冲开仓确认"
+        Width="{StaticResource DialogCardWidth}"
+        MinWidth="400"
+        MaxWidth="600"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource PageBackgroundBrush}">
+
+    <Window.Resources>
+        <converters:PriceTextConverter x:Key="PriceTextConverter"/>
+    </Window.Resources>
+
+    <!-- 对冲开仓的人审确认：真钱审批路径，窗口只负责把“两条腿各落在哪、做什么、多大、占多少资金、
+         按实时行情重估后还划不划算、第二腿失败最多亏多少、还剩多久”讲清楚。
+         批准 / 拒绝的 fail-closed 语义（超时、关闭窗口、Esc 均视为拒绝）由 DialogService 与
+         HedgeConfirmationService 保证，这里不改。腿按实际开仓顺序列出：第一腿先成交，第二腿失败会回滚第一腿。 -->
+    <Border Background="{DynamicResource CardBackgroundBrush}"
+            CornerRadius="{StaticResource CardCornerRadius}"
+            BorderThickness="{StaticResource NoBorderThickness}"
+            Padding="{StaticResource PagePadding}"
+            Margin="{StaticResource PagePaddingCompact}">
+        <StackPanel Spacing="{StaticResource LargeSpacing}">
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                    <TextBlock Text="对冲开仓确认" Classes="card-title"/>
+                    <TextBlock Text="{Binding Summary}" Classes="caption" TextWrapping="Wrap"/>
+                </StackPanel>
+                <controls:StatusTag Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Text="{Binding EnvironmentText}"
+                                    Classes.warning="{Binding IsTestnet}"
+                                    Classes.danger="{Binding !IsTestnet}"/>
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding Legs}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="dialog:HedgeApprovalLeg">
+                        <Border Background="{DynamicResource SurfaceVariantBrush}"
+                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                Padding="{StaticResource DefaultCardPadding}"
+                                Margin="{StaticResource SmallBottomMargin}">
+                            <StackPanel Spacing="{StaticResource SmallSpacing}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                        <TextBlock Text="{Binding Symbol}"
+                                                   FontSize="{StaticResource BodyFontSize}"
+                                                   FontWeight="{DynamicResource WeightTitle}"
+                                                   VerticalAlignment="Center"/>
+                                        <controls:StatusTag Text="{Binding ActionText}"
+                                                            Classes.bullish="{Binding IsBuy}"
+                                                            Classes.bearish="{Binding !IsBuy}"/>
+                                    </StackPanel>
+                                    <controls:StatusTag Grid.Column="1"
+                                                        Text="{Binding EnvironmentText}"
+                                                        Classes.warning="{Binding IsTestnet}"
+                                                        Classes.danger="{Binding !IsTestnet}"/>
+                                </Grid>
+
+                                <Grid ColumnDefinitions="Auto,*"
+                                      RowDefinitions="Auto,Auto,Auto"
+                                      ColumnSpacing="{StaticResource LargeSpacing}"
+                                      RowSpacing="{StaticResource SmallSpacing}">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="参考价格" Classes="caption"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Classes="num-sm" HorizontalAlignment="Right"
+                                               Text="{Binding Price, Converter={StaticResource PriceTextConverter}}"/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="数量" Classes="caption"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="num-sm" HorizontalAlignment="Right"
+                                               Text="{Binding Quantity, StringFormat={}{0:0.########}}"/>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="名义金额" Classes="caption" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Classes="num" HorizontalAlignment="Right"
+                                               Text="{Binding NotionalUsd, StringFormat='≈ {0:N2} USDT'}"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding RequirementText}" Classes="caption" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 收益与最坏情形：雷达上的数字是扫描时的快照，确认前已用实时行情重估，两个数并排给用户看 -->
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Text="{Binding RadarText}" Classes="body-sm" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding RevaluedText}" Classes="body-sm" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding WorstCaseText}" Classes="caption" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <ItemsControl ItemsSource="{Binding Warnings}" IsVisible="{Binding HasWarnings}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <controls:StatusBanner Severity="Warning"
+                                               Message="{Binding}"
+                                               Margin="{StaticResource TinyBottomMargin}"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 倒计时：数值由 code-behind 每秒刷新；超时自动拒绝由调用方的取消令牌驱动 -->
+            <StackPanel Spacing="{StaticResource SmallSpacing}">
+                <ProgressBar Name="CountdownBar"
+                             Minimum="0"
+                             Height="{StaticResource ProgressBarHeight}"/>
+                <TextBlock Name="CountdownText" Classes="caption" HorizontalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- 批准是真实下单动作，不设默认键；拒绝绑定 Esc 并在打开后取得焦点，回车 / 空格默认落在安全侧 -->
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Spacing="{StaticResource SmallSpacing}">
+                <Button Content="批准并开仓"
+                        Classes="btn-primary"
+                        MinWidth="{StaticResource SmallButtonMinWidth}"
+                        Click="OnApproveClick"/>
+                <Button Name="RejectButton"
+                        Content="拒绝"
+                        Classes="btn-secondary"
+                        IsCancel="True"
+                        MinWidth="{StaticResource SmallButtonMinWidth}"
+                        Click="OnRejectClick"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

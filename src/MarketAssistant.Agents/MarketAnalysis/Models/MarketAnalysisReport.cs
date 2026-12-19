@@ -42,6 +42,24 @@ public sealed class MarketAnalysisReport
     /// </summary>
     public AnalysisTokenUsage? Usage { get; set; }
 
+    public AnalysisRunEvidence? RunEvidence { get; set; }
+
     public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
 }
 
+public sealed record AnalysisRunEvidence(
+    DateTime StartedAtUtc,
+    TimeSpan Elapsed,
+    List<AnalysisModelEvidence> Models,
+    IReadOnlyList<AnalysisToolEvidence>? Tools = null,
+    string? ConfigurationHash = null,
+    IReadOnlyList<string>? FailedAnalysts = null);
+
+public sealed record AnalysisModelEvidence(string Role, string ProviderId, string ModelId);
+
+public sealed record AnalysisToolEvidence(
+    string Tool,
+    string? Source,
+    DateTime LastCompletedAtUtc,
+    int CompletedCount,
+    int FailedCount);

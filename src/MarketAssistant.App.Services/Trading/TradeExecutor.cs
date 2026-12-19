@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
 using MarketAssistant.Applications.AlertCenter;
-using MarketAssistant.Services.Trading.Exchanges;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -9,15 +8,16 @@ using Microsoft.Extensions.Logging;
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
-/// 交易执行器，统一的下单入口：风控 → 确认 → 下单 → 记录 → PnL 计算。
+/// 单个交易环境的交易执行器，统一的下单入口：风控 → 确认 → 下单 → 记录 → PnL 计算。
+/// 实例绑定一个固定环境（客户端与数据服务都是该环境自己的），不存在"下单途中环境被切走"的路径，
+/// 多个环境的执行器各持一份并发锁，可以同时运行。
 /// 同一交易对在任意时刻仅允许一条下单路径进入交易所调用，避免并发重复下单。
 /// </summary>
 public class TradeExecutor(
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     RiskManager riskManager,
     TradingDataService dataService,
     ILogger<TradeExecutor> logger,
-    TradingEnvironmentService? environmentService = null,
     IAlertGate? alertGate = null,
     IAlertCenterService? alertCenterService = null) : IDisposable
 {
@@ -34,7 +34,6 @@ public class TradeExecutor(
             instrumentSymbol.Trim().ToUpperInvariant(), _ => new SemaphoreSlim(1, 1));
 
     private readonly IExchangeClient _exchangeClient = exchangeClient;
-    private readonly TradingEnvironmentService? _environmentService = environmentService;
     private readonly RiskManager _riskManager = riskManager;
     private readonly TradingDataService _dataService = dataService;
     private readonly IAlertGate? _alertGate = alertGate;
@@ -44,10 +43,11 @@ public class TradeExecutor(
     /// <summary>
     /// Human-in-the-Loop 确认事件。
     /// 当风控返回 NeedsConfirmation 时触发，等待订阅者返回 true（放行）或 false（拒绝）。
+    /// 请求携带订单所属环境（入口快照），订阅方据此展示，不得再读当前环境。
     /// 使用事件模式而非单一回调属性，避免单例被多个 ViewModel 订阅时相互覆盖。
     /// 未订阅时保持现有行为（直接拒绝）。
     /// </summary>
-    public event Func<string, OrderSide, decimal, decimal, string, Task<bool>>? ConfirmationRequested;
+    public event Func<TradeConfirmationRequest, Task<bool>>? ConfirmationRequested;
 
     /// <summary>
     /// 当前是否为合约模式（由活跃交易所客户端决定）。供策略执行器决定语义：
@@ -127,12 +127,41 @@ public class TradeExecutor(
     public const string ConditionOrderClientOrderIdPrefix = "MC";
 
     /// <summary>
-    /// 生成策略条件单的确定性 clientOrderId：前缀 + 策略 ID + 腿别后缀（S=止损 / T=止盈）。
+    /// 生成策略条件单的确定性 clientOrderId：前缀 + 策略标识 + 腿别后缀（S=止损 / T=止盈）。
     /// 确定性 ID 使对账可按策略与腿精确匹配挂单，无需在策略表持久化交易所订单 ID。
-    /// 币安上限 36 字符：2 + 32 + 1 = 35，双腿也不会超限。
     /// </summary>
-    public static string BuildConditionOrderClientOrderId(string strategyId, ConditionOrderLeg leg)
-        => ConditionOrderClientOrderIdPrefix + strategyId + (leg == ConditionOrderLeg.Stop ? "S" : "T");
+    /// <param name="strategyId">策略 ID（默认是 32 字符的 Guid "N" 形式）。</param>
+    /// <param name="leg">条件单腿别。</param>
+    /// <param name="maxLength">
+    /// 该场所允许的最大长度（币安 36、OKX 32）。默认 36 保持既有行为；
+    /// 超限时改用策略 ID 的稳定短哈希（见 <see cref="ShortStrategyToken"/>），**绝不截断原始 ID**。
+    /// </param>
+    /// <remarks>
+    /// <b>为什么不能截断：</b>对账（<c>ParseClientOrderId</c> 与 <c>OrderStateSyncService</c>）按 ID
+    /// 精确匹配来归因策略与腿。截断会让不同策略的单碰撞成同一个 ID，
+    /// 结果是 A 策略的挂单被记到 B 策略上，撤单也可能撤错。
+    /// </remarks>
+    public static string BuildConditionOrderClientOrderId(string strategyId, ConditionOrderLeg leg, int maxLength = 36)
+    {
+        var suffix = leg == ConditionOrderLeg.Stop ? "S" : "T";
+        var full = ConditionOrderClientOrderIdPrefix + strategyId + suffix;
+        if (full.Length <= maxLength)
+            return full;
+
+        // 超限：用策略 ID 的稳定短哈希。长度固定，两个场所都够（MC + 16 + 1 = 19）。
+        return ConditionOrderClientOrderIdPrefix + ShortStrategyToken(strategyId) + suffix;
+    }
+
+    /// <summary>策略 ID 的稳定短标识（16 位 hex）：同一条策略在任何一次运行里都得到同一个值。</summary>
+    /// <remarks>
+    /// 用 SHA-256 前 8 字节而不是 <c>string.GetHashCode</c>——后者在不同进程间不稳定，
+    /// 重启后对账会匹配不上既有挂单。
+    /// </remarks>
+    internal static string ShortStrategyToken(string strategyId)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(strategyId));
+        return Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
+    }
 
     /// <summary>
     /// 普通下单的 clientOrderId 前缀（条件单用 "MC"）。
@@ -243,7 +272,8 @@ public class TradeExecutor(
     /// 为退出型策略挂交易所侧条件单，按腿别挂单：合约为 reduceOnly 的
     /// StopMarket / TrailingStopMarket / TakeProfitMarket，现货为 STOP_LOSS / TAKE_PROFIT
     /// （触发即市价，现货无 reduceOnly 语义——卖出单本身就是减仓）。
-    /// 保护性离场不受风控确认与告警联动门限制（与 requireClose 豁免同一原则）；
+    /// 保护性离场不受风控确认与告警联动门限制（与 requireClose 豁免同一原则），
+    /// 但紧急停止与对冲腿独占两道硬闸门照常生效（<see cref="RiskManager.ValidateConditionOrderAsync"/>）；
     /// 挂单本身无成交，持仓 FIFO 与日统计由订单对账路径在成交后回写，
     /// 策略完结由 MarketMonitor 的条件单成交事件驱动。
     /// 现货 AI 策略的"双腿"保护走 <see cref="PlaceSpotProtectiveOcoAsync"/>（OCO 单），
@@ -257,7 +287,7 @@ public class TradeExecutor(
         TradingStrategy strategy, ConditionOrderLeg leg,
         decimal? quantityOverride = null, CancellationToken ct = default)
     {
-        var exchangeClient = ResolveClientSnapshot();
+        var exchangeClient = _exchangeClient;
         var isFutures = exchangeClient.IsFutures;
         var quantity = quantityOverride ?? strategy.Quantity;
 
@@ -266,12 +296,23 @@ public class TradeExecutor(
         if (orderType == null)
             return new TradeResult { Success = false, ErrorMessage = error, FailureCategory = TradeFailureCategory.Rejected };
 
+        // 条件单不经 ValidateOrderAsync，但停机与对冲腿独占两道硬闸门不能被它绕过
+        var rejection = await _riskManager.ValidateConditionOrderAsync(strategy.Symbol, ct).ConfigureAwait(false);
+        if (rejection is not null)
+            return new TradeResult
+            {
+                Success = false,
+                ErrorMessage = $"风控拒绝: {rejection.Reason}",
+                FailureCategory = TradeFailureCategory.Rejected
+            };
+
         var gate = GetExecutionGate(strategy.Symbol);
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             // 确定性 clientOrderId：对账按策略与腿精确匹配
-            var clientOrderId = BuildConditionOrderClientOrderId(strategy.Id, leg);
+            var clientOrderId = BuildConditionOrderClientOrderId(
+                strategy.Id, leg, exchangeClient.ClientOrderIdMaxLength);
 
             var response = await exchangeClient.PlaceOrderAsync(
                     strategy.Symbol, side, orderType.Value, quantity,
@@ -329,7 +370,7 @@ public class TradeExecutor(
     public virtual async Task<OcoPlacementResult> PlaceSpotProtectiveOcoAsync(
         TradingStrategy strategy, decimal quantity, CancellationToken ct = default)
     {
-        var exchangeClient = ResolveClientSnapshot();
+        var exchangeClient = _exchangeClient;
         if (exchangeClient.IsFutures)
         {
             return new OcoPlacementResult
@@ -351,6 +392,15 @@ public class TradeExecutor(
             return new OcoPlacementResult { Success = false, Error = takeProfitError ?? "止盈腿缺少触发价", FailureCategory = TradeFailureCategory.Rejected };
         if (quantity <= 0)
             return new OcoPlacementResult { Success = false, Error = "OCO 数量必须大于 0", FailureCategory = TradeFailureCategory.Rejected };
+
+        var rejection = await _riskManager.ValidateConditionOrderAsync(strategy.Symbol, ct).ConfigureAwait(false);
+        if (rejection is not null)
+            return new OcoPlacementResult
+            {
+                Success = false,
+                Error = $"风控拒绝: {rejection.Reason}",
+                FailureCategory = TradeFailureCategory.Rejected
+            };
 
         var stopClientOrderId = BuildConditionOrderClientOrderId(strategy.Id, ConditionOrderLeg.Stop);
         var takeProfitClientOrderId = BuildConditionOrderClientOrderId(strategy.Id, ConditionOrderLeg.TakeProfit);
@@ -439,11 +489,10 @@ public class TradeExecutor(
             instrumentSymbol = CryptoSymbolConverter.ToBinanceFormat(instrumentSymbol);
         }
 
-        // 环境快照：一次下单的判断（IsFutures/持仓/杠杆/下单）必须全部落在同一个客户端上。
-        // RoutingExchangeClient 每次调用独立解析活跃客户端，若无快照，用户在风控/确认等待期间
-        // 切换模拟盘/实盘会让这笔订单落到错误环境（真金白银场景下不可接受）。
-        var exchangeClient = ResolveClientSnapshot();
-        var modeAtEntry = _environmentService?.CurrentMode;
+        var exchangeClient = _exchangeClient;
+        var environment = _dataService.Environment;
+        // 联动门按环境作用域匹配：另一环境的强平告警不应拦住本环境的开仓
+        var environmentKey = _dataService.EnvironmentKey;
 
         // 风控校验和人工确认在 symbol 锁外完成，防止 ConfirmationCallback 等待期间
         // 持有 SemaphoreSlim，导致同一标的后续所有交易永久阻塞。
@@ -461,8 +510,8 @@ public class TradeExecutor(
 
             if (ConfirmationRequested != null)
             {
-                var approved = await ConfirmationRequested.Invoke(
-                    instrumentSymbol, side, currentPrice, quantity, riskCheck.Reason ?? "需人工确认");
+                var approved = await ConfirmationRequested.Invoke(new TradeConfirmationRequest(
+                    instrumentSymbol, side, currentPrice, quantity, riskCheck.Reason ?? "需人工确认", environment));
                 if (!approved)
                     return new TradeResult
                     {
@@ -493,17 +542,19 @@ public class TradeExecutor(
                 FailureCategory = riskCheck.Deferred ? TradeFailureCategory.Deferred : TradeFailureCategory.Rejected
             };
         }
-        else if (!requireClose && _alertGate?.IsGated(MarketType.Crypto, instrumentSymbol) == true)
+        else if (!requireClose && !HedgeOrderTag.IsHedge(strategyId)
+            && _alertGate?.IsGated(MarketType.Crypto, instrumentSymbol, environmentKey) == true)
         {
             // 告警交易联动：确认级告警触发期间，该标的的新开仓信号强制升级为人工确认。
             // requireClose 的退出型触发（止损/止盈等保护性平仓）豁免，确保告警期间仍能及时离场。
+            // 对冲腿豁免：整组已由用户在对冲确认框里批准（预检把联动门状态写进确认框），逐单再弹框会让两条腿的开仓被拆开。
             _logger.LogWarning("存在触发中的确认级告警，强制人工确认: {Symbol} {Side}", instrumentSymbol, side);
 
             if (ConfirmationRequested != null)
             {
-                var approved = await ConfirmationRequested.Invoke(
+                var approved = await ConfirmationRequested.Invoke(new TradeConfirmationRequest(
                     instrumentSymbol, side, currentPrice, quantity,
-                    "该标的当前存在触发中的紧急告警，交易需人工确认");
+                    "该标的当前存在触发中的紧急告警，交易需人工确认", environment));
                 if (!approved)
                     return new TradeResult
                     {
@@ -530,21 +581,6 @@ public class TradeExecutor(
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // 快照一致性复检：等待风控/用户确认期间交易模式可能已被切换，
-            // 与入口快照不一致时拒绝本笔订单，绝不把它路由到另一个环境
-            if (modeAtEntry.HasValue && _environmentService?.CurrentMode is { } currentMode && currentMode != modeAtEntry.Value)
-            {
-                _logger.LogError(
-                    "交易模式在确认期间被切换（{EntryMode} → {CurrentMode}），拒绝下单: {Symbol} {Side}",
-                    modeAtEntry.Value, currentMode, instrumentSymbol, side);
-                return new TradeResult
-                {
-                    Success = false,
-                    ErrorMessage = $"交易模式在确认期间被切换（{modeAtEntry.Value} → {currentMode}），本笔订单已取消，请重新发起",
-                    FailureCategory = TradeFailureCategory.Rejected
-                };
-            }
-
             // 锁内复检：风控校验与人工确认在锁外完成（防确认等待期间锁死同一标的），
             // 等待期间同一标的的其他现货卖出可能已消耗本地 FIFO 持仓。两笔并发卖出若都基于
             // 同一份持仓快照通过风控，会依次成交造成超卖与负持仓，故获取锁后必须重验。
@@ -584,40 +620,23 @@ public class TradeExecutor(
 
     /// <summary>
     /// 紧急平仓（kill switch 的"全部平仓"路径）：绕过风控校验与人工确认——
-    /// 紧急场景下等确认等于把用户暴露在风险中——但保留客户端快照一致性、symbol 锁、
+    /// 紧急场景下等确认等于把用户暴露在风险中——但保留 symbol 锁、
     /// 合约开平仓判定、网络重试、成交记录与持仓回写等全部资金安全机制。
     /// </summary>
     public virtual async Task<TradeResult> ExecuteEmergencyCloseAsync(
         string instrumentSymbol, OrderSide side, decimal quantity, decimal currentPrice,
-        CancellationToken ct = default,
-        TradingMode? expectedMode = null)
+        CancellationToken ct = default)
     {
         _logger.LogWarning(
             "执行紧急平仓: {Symbol} {Side} 数量 {Qty} 价格 {Price}",
             instrumentSymbol, side, quantity, currentPrice);
 
-        var exchangeClient = ResolveClientSnapshot();
-        var modeAtEntry = expectedMode ?? _environmentService?.CurrentMode;
-
         var gate = GetExecutionGate(instrumentSymbol);
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (modeAtEntry.HasValue && _environmentService != null && _environmentService.CurrentMode != modeAtEntry.Value)
-            {
-                _logger.LogError(
-                    "紧急平仓期间交易模式被切换（{EntryMode} → {CurrentMode}），中止该标的平仓: {Symbol}",
-                    modeAtEntry.Value, _environmentService.CurrentMode, instrumentSymbol);
-                return new TradeResult
-                {
-                    Success = false,
-                    ErrorMessage = $"紧急平仓期间交易模式被切换（{modeAtEntry.Value} → {_environmentService.CurrentMode}），本笔平仓已中止",
-                    FailureCategory = TradeFailureCategory.Rejected
-                };
-            }
-
             return await ExecuteApprovedOrderAsync(
-                exchangeClient, instrumentSymbol, side, OrderType.Market, quantity, currentPrice, null,
+                _exchangeClient, instrumentSymbol, side, OrderType.Market, quantity, currentPrice, null,
                 EmergencyStopService.EmergencyCloseStrategyId,
                 "紧急停止：全部平仓",
                 requireClose: true,
@@ -628,13 +647,6 @@ public class TradeExecutor(
             gate.Release();
         }
     }
-
-    /// <summary>
-    /// 解析当前活跃客户端快照：RoutingExchangeClient 按当前模式路由，
-    /// 其他实现（单元测试 Mock）原样返回。
-    /// </summary>
-    private static IExchangeClient ResolveClientSnapshot(IExchangeClient client)
-        => client is RoutingExchangeClient router ? router.GetActiveClientSnapshot() : client;
 
     /// <summary>
     /// 成交滑点超过风控阈值时告警（仅提示，不阻塞已完成的成交）。
@@ -670,8 +682,6 @@ public class TradeExecutor(
             _logger.LogWarning(ex, "滑点告警上报失败: {Symbol}", instrumentSymbol);
         }
     }
-
-    internal IExchangeClient ResolveClientSnapshot() => ResolveClientSnapshot(_exchangeClient);
 
     private async Task<TradeResult> ExecuteApprovedOrderAsync(
         IExchangeClient exchangeClient, string instrumentSymbol, OrderSide side, OrderType type, decimal quantity,
@@ -803,8 +813,21 @@ public class TradeExecutor(
                 }
             }
 
-            if (response.ExecutedQty > 0 && response.CommissionAsset == null && exchangeClient is BinanceExchangeClient)
-                response = await exchangeClient.GetOrderByClientOrderIdAsync(instrumentSymbol, clientOrderId, ct);
+            if (response.ExecutedQty > 0 && response.CommissionAsset == null && exchangeClient.PlacementResponseOmitsCommission)
+            {
+                // 订单已经成交，补查只为拿手续费：成交明细有延迟或接口抖动时不能让已成交的订单落不了账
+                //（意图记录停在 ExchangeOrderId=0，交易对会被「有待核对的下单请求」冻结），按下单回执入账，手续费缺失
+                try
+                {
+                    response = await exchangeClient.GetOrderByClientOrderIdAsync(instrumentSymbol, clientOrderId, ct);
+                }
+                catch (Exception lookupException) when (lookupException is not OperationCanceledException)
+                {
+                    _logger.LogWarning(lookupException,
+                        "补查成交手续费失败，按下单回执入账（手续费缺失）: {Symbol} {ClientOrderId}", instrumentSymbol, clientOrderId);
+                }
+            }
+
             var record = await _dataService.ReconcileTradeRecordAsync(intent, response, ct);
             var slippagePercent = record.SlippagePercent;
 

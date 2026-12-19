@@ -38,7 +38,7 @@ public partial class IndexTickerBarViewModel : ViewModelBase, IDisposable
         _marketContext = marketContext;
         IndexTickers = [];
         SubscribeToMarketChanges(marketContext);
-        _ = RefreshIndexTickersAsync();
+        OnMarketChanged(marketContext.CurrentMarket);
         StartTickerTimer();
     }
 
@@ -47,29 +47,30 @@ public partial class IndexTickerBarViewModel : ViewModelBase, IDisposable
         if (_disposed)
             return;
 
+        IndexTickers.Clear();
+        OnPropertyChanged(nameof(HasIndexTickers));
         _ = RefreshIndexTickersAsync();
     }
 
     /// <summary>
     /// 按当前市场拉取市场级聚合指标填充行情条。
     /// 通过 Keyed 解析 <see cref="IIndexQuoteService"/>（A 股=三大指数，Crypto=总市值/主导率/恐惧贪婪）；
-    /// 无数据或失败时保持为空，行情条随 <see cref="HasIndexTickers"/> 自动隐藏。
+    /// 正常无数据时清空；刷新失败保留当前市场上次成功快照。
     /// 并发策略：允许并发刷新，落地前校验请求代数，仅最新一代结果生效。
     /// </summary>
-    private async Task RefreshIndexTickersAsync()
+    internal async Task RefreshIndexTickersAsync()
     {
         // 发起即自增代数：切市场/定时刷新并发时，只有最新一代的结果落地
         var requestId = Interlocked.Increment(ref _tickerRequestId);
+        var market = _marketContext.CurrentMarket;
+        bool IsCurrent() => !_disposed && requestId == Volatile.Read(ref _tickerRequestId) && market == _marketContext.CurrentMarket;
 
         try
         {
-            var market = _marketContext.CurrentMarket;
             var items = await _marketContext.GetService<IIndexQuoteService>(market).GetLatestAsync();
 
             // 拉取期间已发起过更新的刷新、已切市场或页面已释放，丢弃过期结果
-            if (_disposed ||
-                requestId != Volatile.Read(ref _tickerRequestId) ||
-                market != _marketContext.CurrentMarket)
+            if (!IsCurrent())
                 return;
 
             IndexTickers.Clear();
@@ -77,14 +78,15 @@ public partial class IndexTickerBarViewModel : ViewModelBase, IDisposable
             {
                 IndexTickers.Add(IndexTickerItemViewModel.FromTrend(item.Name, item.Value, item.ChangeText, item.Trend));
             }
+
+            OnPropertyChanged(nameof(HasIndexTickers));
         }
         catch (Exception ex)
         {
+            if (!IsCurrent())
+                return;
+
             Logger?.LogWarning(ex, "刷新首页行情条失败");
-        }
-        finally
-        {
-            OnPropertyChanged(nameof(HasIndexTickers));
         }
     }
 

@@ -1,0 +1,222 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="800"
+             x:Class="MarketAssistant.Views.Pages.Trading.RiskSettingsView"
+             x:DataType="vm:StrategyConfigViewModel">
+
+    <UserControl.Resources>
+        <!-- 字段网格的单列最小宽度：窄窗两列，宽到每列仍有这个宽度时加到三列（AdaptiveUniformGrid 最多三列）。
+             表单不限宽：限宽只会让宽窗口的右侧空出一大块 -->
+        <x:Double x:Key="RiskFieldMinWidth">260</x:Double>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="controls|AdaptiveUniformGrid.risk-fields">
+            <Setter Property="MinColumnWidth" Value="{StaticResource RiskFieldMinWidth}"/>
+            <Setter Property="ColumnSpacing" Value="{StaticResource DefaultSpacing}"/>
+            <Setter Property="RowSpacing" Value="{StaticResource SmallSpacing}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <!-- 策略运行页的「风控」分段：所有策略共用的限额，按“管什么”分成五组，每组一张常开的卡片。
+         它与「策略」分段共用同一个 StrategyConfigViewModel，风控配置与策略列表一起加载，
+         所以只在加载成功后显示——加载中与失败时风险配置都是未知的，保存会把默认值覆盖掉用户原有的限额。
+         当前环境与「保存后下一笔订单起生效」的说明在交易台这一侧（它持有环境标签）。
+         字段在卡片内按宽度自动换列（窄窗两列、宽窗三列），表单与下方保存栏同宽。
+         保存栏钉在分段底部：表单再长，保存也始终在视口内。 -->
+    <Grid RowDefinitions="*,Auto">
+
+        <ScrollViewer Grid.Row="0" IsVisible="{Binding IsReady}">
+            <StackPanel Spacing="{StaticResource DefaultSpacing}">
+
+                <!-- 仓位与下单：单笔与整体敞口的上限，以及小额 / 大额订单的门槛 -->
+                <controls:CardView Header="仓位与下单">
+                    <controls:AdaptiveUniformGrid Classes="risk-fields">
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="单笔最大仓位 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxSingleOrderPercent}"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="总仓位上限 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxTotalPositionPercent}"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="同时持仓标的上限 (个)" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding RiskConfig.MaxConcurrentPositions, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="50"
+                                           Increment="1"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="限制同时持有的不同标的数量，防止多标的同时同向开仓把相关性风险叠成一笔大杠杆；0 表示不限制"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="最小下单金额 (USDT)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MinOrderAmount}"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="确认阈值 (USDT)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.ConfirmationThreshold}"
+                                     ToolTip.Tip="订单金额达到该值时，需人工确认后才下单"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="对冲腿名义上限 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxHedgeNotionalPercent}"
+                                     ToolTip.Tip="本环境对冲腿的名义本金占权益的比例上限；对冲开仓只受本项约束，不受上面的单笔 / 总仓位限额约束。0 表示不限制"/>
+                        </StackPanel>
+                    </controls:AdaptiveUniformGrid>
+                </controls:CardView>
+
+                <!-- 亏损与频率熔断：触达后停止新开仓 -->
+                <controls:CardView Header="亏损与频率熔断">
+                    <controls:AdaptiveUniformGrid Classes="risk-fields">
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="日最大亏损 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxDailyLossPercent}"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="日最大交易次数" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxDailyTrades}"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="连续亏损熔断 (次)" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding RiskConfig.MaxConsecutiveLosses, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="50"
+                                           Increment="1"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="当日实现亏损笔数连续达到该值时停止新开仓，0 表示不限制"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="API 失败熔断 (次)" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding RiskConfig.ApiFailureThreshold, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="50"
+                                           Increment="1"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="5 分钟窗口内交易所接口失败达到该次数时拒单并告警，0 表示不限制"/>
+                        </StackPanel>
+                    </controls:AdaptiveUniformGrid>
+                </controls:CardView>
+
+                <!-- 执行质量：成交偏差与挂单时长 -->
+                <controls:CardView Header="执行质量">
+                    <controls:AdaptiveUniformGrid Classes="risk-fields">
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="滑点告警阈值 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxSlippagePercent}"
+                                     ToolTip.Tip="市价单成交价相对信号价偏离超过该百分比时告警"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="限价单超时撤单 (秒)" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding RiskConfig.LimitOrderTimeoutSeconds, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="3600"
+                                           Increment="30"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="策略限价单挂起超过该时长未成交则撤单并告警，0 表示不自动撤单"/>
+                        </StackPanel>
+                    </controls:AdaptiveUniformGrid>
+                </controls:CardView>
+
+                <!-- 合约专用：杠杆、名义敞口、强平距离与资金费都只对合约生效，现货模式下不会被用到 -->
+                <controls:CardView>
+                    <controls:CardView.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Text="合约专用"
+                                       FontSize="{StaticResource BodyFontSize}"
+                                       FontWeight="{DynamicResource WeightTitle}"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="现货模式下不生效" Classes="caption" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </controls:CardView.Header>
+                    <controls:AdaptiveUniformGrid Classes="risk-fields">
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="合约杠杆倍数 (1-125)" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding RiskConfig.FuturesLeverage, Mode=TwoWay}"
+                                           Minimum="1"
+                                           Maximum="125"
+                                           Increment="1"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="合约开仓前设置的杠杆倍数；越高强平风险越大"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="合约名义敞口上限 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.MaxFuturesNotionalPercent}"
+                                     ToolTip.Tip="Σ|持仓名义|+本单名义 占权益比例上限，0 表示不限制"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="资金费护栏 (分钟)" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding RiskConfig.FundingRateGuardMinutes, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="60"
+                                           Increment="5"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="距下次资金结算少于该分钟数且费率对本方向不利时推迟开仓；0 表示不限制"/>
+                        </StackPanel>
+
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="强平距离预警 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.LiquidationWarnPercent}"
+                                     ToolTip.Tip="标记价距强平价小于该百分比时告警"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="强平距离紧急 (%)" Classes="form-label"/>
+                            <TextBox Text="{Binding RiskConfig.LiquidationCriticalPercent}"
+                                     ToolTip.Tip="小于该百分比时发紧急告警并阻止该标的自动加仓"/>
+                        </StackPanel>
+                    </controls:AdaptiveUniformGrid>
+                </controls:CardView>
+
+                <!-- 实盘准入：风险策略收紧开关，有保存按钮 → 复选框（design.md 7.12） -->
+                <controls:CardView Header="实盘准入">
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <CheckBox IsChecked="{Binding RiskConfig.RequireLivePromotion, Mode=TwoWay}"
+                                  Content="要求策略通过影子验证才允许实盘自动开仓"/>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="开启后，AI/定投/网格策略需积累至少 30 笔影子平仓、累计盈亏转正、盈亏比不低于 1.1 且回撤不超过累计盈利，才允许在实盘下单。已持仓的止损离场不受影响。"/>
+                    </StackPanel>
+                </controls:CardView>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 加载失败：给失败说明与重试入口，不留空白（空列表不是失败） -->
+        <controls:StateOverlayView Grid.Row="0"
+                                   State="{Binding OverlayState}"
+                                   Message="{Binding OverlayMessage}"
+                                   RetryCommand="{Binding RetryCommand}"
+                                   RetryText="重新加载"
+                                   ShowLoading="False"/>
+
+        <!-- 钉底保存栏：与表单同进退，表单不可见（加载中 / 失败）时保存没有意义 -->
+        <Border Grid.Row="1"
+                Margin="{StaticResource TopMargin}"
+                Background="{DynamicResource CardBackgroundBrush}"
+                CornerRadius="{StaticResource CardCornerRadius}"
+                Padding="{StaticResource DefaultCardPadding}"
+                IsVisible="{Binding IsReady}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                <TextBlock Grid.Column="0"
+                           Classes="caption"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           Text="未点击“保存风控设置”的修改不会生效。"/>
+                <Button Grid.Column="1"
+                        Content="保存风控设置"
+                        Command="{Binding SaveRiskConfigCommand}"
+                        Classes="btn-primary"
+                        MinWidth="{StaticResource MediumButtonMinWidth}"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

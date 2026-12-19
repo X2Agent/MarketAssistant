@@ -56,7 +56,7 @@ public partial class FavoritesPageViewModel : ViewModelBase, IRecipient<AssetFav
 
     public ObservableCollection<AssetInfo> Assets { get; set; } = [];
 
-    /// <summary>是否处于表格视图（false 为卡片视图）。对齐 design.md 4.7 双模态。</summary>
+    /// <summary>是否处于表格视图（false 为卡片视图）。表格规则见 design.md 7.4。</summary>
     [ObservableProperty]
     private bool _isTableView;
 

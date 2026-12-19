@@ -270,17 +270,24 @@
          };
        }
 
-       // 价格小数位自适应：取数据中的最大小数位并约束在 [2, 8]，
-       // 避免小市值币种（如 0.00001234）在图例与坐标轴上显示为 0.00
+       // 价格小数位自适应：取数据中的最大小数位并约束在 [2, 12]，
+       // 避免小市值币种（如 0.00001234）在图例与坐标轴上显示为 0.00。
+       // 数值转字符串在小于 1e-6 时是指数写法（3.413e-7），需按指数换算小数位
+       function decimalPlaces(value) {
+         const match = /^-?\d+(?:\.(\d+))?(?:e([+-]\d+))?$/i.exec(String(value ?? ''));
+         if (!match) {
+           return 0;
+         }
+         const fractionLength = match[1] ? match[1].length : 0;
+         const exponent = match[2] ? parseInt(match[2], 10) : 0;
+         return Math.max(0, fractionLength - exponent);
+       }
+
        function detectPricePrecision(dataList) {
          let precision = 2;
          for (const item of dataList) {
            for (const key of ['open', 'high', 'low', 'close']) {
-             const text = String(item[key] ?? '');
-             const dotIndex = text.indexOf('.');
-             if (dotIndex >= 0) {
-               precision = Math.max(precision, Math.min(text.length - dotIndex - 1, 8));
-             }
+             precision = Math.max(precision, Math.min(decimalPlaces(item[key]), 12));
            }
          }
          return precision;

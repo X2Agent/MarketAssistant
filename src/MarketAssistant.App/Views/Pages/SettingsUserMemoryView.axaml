@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:services="using:MarketAssistant.Services"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             x:Class="MarketAssistant.Views.Pages.SettingsUserMemoryView"
+             x:Name="MemoryView"
+             x:DataType="vm:SettingsUserMemoryViewModel">
+    <Expander Classes="section-card" IsExpanded="{Binding IsExpanded, Mode=TwoWay}" HorizontalContentAlignment="Stretch">
+        <Expander.Header>
+            <TextBlock Text="用户记忆" Classes="card-title"/>
+        </Expander.Header>
+        <StackPanel Spacing="{StaticResource DefaultSpacing}" Margin="{StaticResource ExpanderContentPadding}">
+            <TextBlock Text="更改即时保存。删除仅移除所选记忆，不删除聊天历史、知识图谱或知识库文件。当前对话可能仍包含先前注入的记忆；旧对话再次被提取时，也可能重新写入相关内容。记忆不代表当前持仓。"
+                       Classes="caption" TextWrapping="Wrap"/>
+            <TextBlock Text="正在读取用户记忆..." Classes="caption" IsVisible="{Binding IsLoading}"/>
+            <controls:StatusBanner Severity="Danger" Message="{Binding ErrorMessage}" IsVisible="{Binding HasError}">
+                <Button Content="重试" Classes="btn-secondary btn-sm" Command="{Binding RefreshCommand}"/>
+            </controls:StatusBanner>
+            <StackPanel Spacing="{StaticResource DefaultSpacing}" IsVisible="{Binding HasLoadedContent}" IsEnabled="{Binding !IsBusy}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                    <TextBox Text="{Binding SearchText}" PlaceholderText="搜索分类、名称或内容"/>
+                    <Button Grid.Column="1" Content="刷新" Classes="btn-secondary btn-sm" Command="{Binding RefreshCommand}"/>
+                </Grid>
+                <TextBlock Text="{Binding UsageText}" Classes="caption" IsVisible="{Binding !HasError}"/>
+                <TextBlock Text="没有符合条件的记忆条目。" Classes="caption" IsVisible="{Binding HasNoMatches}"/>
+                <ItemsControl ItemsSource="{Binding Groups}" ClipToBounds="False" IsEnabled="{Binding IsReady}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:UserMemoryGroup">
+                            <StackPanel Spacing="{StaticResource SmallSpacing}" Margin="{StaticResource SmallTopMargin}">
+                                <TextBlock Text="{Binding Category}" Classes="form-label" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding Entries}" ClipToBounds="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="services:UserMemoryEntry">
+                                            <StackPanel Spacing="{StaticResource TinySpacing}" Margin="{StaticResource SmallTopMargin}">
+                                                <TextBlock Text="{Binding Key}" Classes="form-label" TextWrapping="Wrap"/>
+                                                <SelectableTextBlock Text="{Binding Value}" Classes="body" TextWrapping="Wrap"/>
+                                                <WrapPanel>
+                                                    <TextBlock Text="{Binding Priority, StringFormat='优先级：{0}'}" Classes="caption" Margin="{StaticResource SmallRightMargin}"/>
+                                                    <TextBlock Text="{Binding UpdatedAtUtc, StringFormat='更新（UTC）：{0:yyyy-MM-dd HH:mm:ss}'}" Classes="caption" Margin="{StaticResource SmallRightMargin}"/>
+                                                    <TextBlock Text="来源未记录" Classes="caption"/>
+                                                </WrapPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                                    <Button Content="纠正" Classes="btn-secondary btn-sm"
+                                                            Command="{Binding #MemoryView.((vm:SettingsUserMemoryViewModel)DataContext).EditMemoryCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="删除" Classes="btn-danger btn-sm"
+                                                            Command="{Binding #MemoryView.((vm:SettingsUserMemoryViewModel)DataContext).DeleteMemoryCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+    </Expander>
+</UserControl>

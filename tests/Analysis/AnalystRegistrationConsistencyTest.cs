@@ -20,8 +20,8 @@ namespace TestMarketAssistant.Analysis;
 [TestClass]
 public sealed class AnalystRegistrationConsistencyTest
 {
-    /// <summary>不产出方向性信号的分析师：协调分析师以 CoordinatorResult 为准，项目指标分析师没有方向性字段。</summary>
-    private static readonly string[] SignalExemptNames = [AnalystNames.Coordinator, AnalystNames.CryptoMetrics];
+    /// <summary>不产出方向性信号的分析师：协调分析师以 CoordinatorResult 为准，项目指标、链上分析师与预测市场分析师没有回测方向性字段。</summary>
+    private static readonly string[] SignalExemptNames = [AnalystNames.Coordinator, AnalystNames.CryptoMetrics, AnalystNames.OnChain, AnalystNames.Prediction, AnalystNames.PredictionScan];
 
     private static readonly string PromptsDirectory = Path.Combine(AppContext.BaseDirectory, "config", "prompts");
 

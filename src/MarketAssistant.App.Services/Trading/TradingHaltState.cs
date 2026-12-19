@@ -3,17 +3,17 @@ using Microsoft.Extensions.Logging;
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
-/// 交易紧急停止状态（单例，进程内内存态 + SQLite 持久化）。
+/// 交易紧急停止状态（全局单例，进程内内存态 + SQLite 持久化）：一次停机覆盖所有交易环境。
 /// </summary>
 /// <remarks>
 /// <para>停机是资金安全的总闸：停机期间 <see cref="RiskManager"/> 拒绝所有新订单、
 /// <see cref="MarketMonitor"/> 拒绝启动策略监控，且状态跨重启生效——
 /// 否则应用重启后持久化为 Active 的策略会自动复活，紧急停止失去意义。</para>
 /// <para>内存态经 <see cref="EnsureLoadedAsync"/> 单飞加载，风控热路径只读 volatile 字段；
-/// 切换交易模式不清除停机（切环境不等于解除紧急停止）。</para>
+/// 停机与具体环境无关，切换默认环境或启停某个环境的监控都不会清除它。</para>
 /// </remarks>
 public sealed class TradingHaltState(
-    TradingDataService dataService,
+    ITradingHaltStore haltStore,
     ILogger<TradingHaltState> logger)
 {
     private readonly object _loadSync = new();
@@ -60,7 +60,7 @@ public sealed class TradingHaltState(
     {
         try
         {
-            var (halted, reason, _) = await dataService.LoadTradingHaltAsync(ct).ConfigureAwait(false);
+            var (halted, reason, _) = await haltStore.LoadAsync(ct).ConfigureAwait(false);
             lock (_loadSync)
             {
                 if (_loaded || _stateVersion != expectedVersion)
@@ -92,7 +92,7 @@ public sealed class TradingHaltState(
     /// <summary>登记紧急停止（内存 + 持久化）。</summary>
     public async Task HaltAsync(string reason, CancellationToken ct = default)
     {
-        await dataService.SaveTradingHaltAsync(true, reason, ct).ConfigureAwait(false);
+        await haltStore.HaltAsync(reason, ct).ConfigureAwait(false);
         lock (_loadSync)
         {
             _stateVersion++;
@@ -108,7 +108,7 @@ public sealed class TradingHaltState(
     /// <summary>解除紧急停止（内存 + 持久化）。策略保持暂停，由用户逐个重新启用。</summary>
     public async Task ResumeAsync(CancellationToken ct = default)
     {
-        await dataService.SaveTradingHaltAsync(false, string.Empty, ct).ConfigureAwait(false);
+        await haltStore.ResumeAsync(ct).ConfigureAwait(false);
         lock (_loadSync)
         {
             _stateVersion++;

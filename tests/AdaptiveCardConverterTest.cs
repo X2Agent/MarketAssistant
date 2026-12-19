@@ -69,6 +69,11 @@ public sealed class AdaptiveCardConverterTest
             {"marketCap":{"marketCapScore":8.0,"circulatingAssessment":"流通率 92%"},"liquidity":{"liquidityScore":7.5},
              "volatilityRisk":{"riskScore":6.0,"maxDrawdown":"近 90 天 -35%"},"marketStructure":{"structureScore":6.0}}
             """, "项目指标分析"),
+        ("链上分析师", Serialize(new OnChainAnalysisResult
+        {
+            ContractSecurity = new OnChainContractSecurity { SecurityScore = 6f, RiskLevel = "warning" },
+            HolderLiquidity = new OnChainHolderLiquidity { StructureScore = 4.5f, LiquidityRiskNote = "62% LP 由未锁仓钱包持有" }
+        }), "链上分析"),
     ];
 
     public enum OutputShape
@@ -263,7 +268,8 @@ public sealed class AdaptiveCardConverterTest
             new SentimentCardParser(),
             new NewsCardParser(),
             new TechnicalCardParser(),
-            new CryptoMetricsCardParser()
+            new CryptoMetricsCardParser(),
+            new OnChainCardParser()
         ],
         logger ?? NullLogger<AdaptiveCardConverter>.Instance);
 

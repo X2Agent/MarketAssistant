@@ -1,5 +1,4 @@
 using MarketAssistant.Infrastructure.Core;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace TestMarketAssistant;
 
@@ -155,5 +154,15 @@ public class CryptoSymbolConverterTest
     {
         // Arrange & Act & Assert
         Assert.ThrowsExactly<ArgumentException>(() => CryptoSymbolConverter.ToBinanceFormat(null!));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow("ethereum:0x6982508145454ce325ddbe47a25d4ec3d2311933")]
+    [DataRow("solana:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")]
+    public void ToBinanceFormat_ChainTokenKey_ShouldFailClosed(string chainTokenKey)
+    {
+        // 链上代币规范键不是币安交易对：不得被拼成 ETHEREUM:0X…USDT 发给币安
+        Assert.ThrowsExactly<FriendlyException>(() => CryptoSymbolConverter.ToBinanceFormat(chainTokenKey));
     }
 }

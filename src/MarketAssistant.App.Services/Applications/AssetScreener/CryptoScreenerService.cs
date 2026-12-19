@@ -24,7 +24,7 @@ public sealed class CryptoScreenerService(
     /// 优先使用 CoinGecko（含市值/排名/供应量数据）并限定为币安有 USDT 现货交易对的币；
     /// CoinGecko 不可用时降级到 Binance（仅价格/成交额/24h 涨跌幅，遇到无法执行的条件直接失败）。
     /// </summary>
-    public async Task<List<ScreenerAssetInfo>> ScreenAsync(object criteria, CancellationToken cancellationToken = default)
+    public async Task<AssetScreenerResult> ScreenAsync(object criteria, CancellationToken cancellationToken = default)
     {
         if (criteria is not CryptoCriteria cryptoCriteria)
         {
@@ -45,7 +45,7 @@ public sealed class CryptoScreenerService(
             {
                 _logger.LogWarning(ex, "CoinGecko 数据源不可用，降级到 Binance 兜底");
                 var fallbackResults = await FetchFromBinanceFallbackAsync(cryptoCriteria, cancellationToken);
-                _logger.LogInformation("Binance 兜底筛选完成，结果数量: {Count}", fallbackResults.Count);
+                _logger.LogInformation("Binance 兜底筛选完成，结果数量: {Count}", fallbackResults.Assets.Count);
                 return fallbackResults;
             }
 
@@ -58,12 +58,13 @@ public sealed class CryptoScreenerService(
                 .Select(s => s.BaseAsset)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var candidates = ApplyFilters(markets, cryptoCriteria)
-                .Where(m => tradableBaseAssets.Contains(m.Symbol))
-                .Take(cryptoCriteria.Limit)
-                .ToList();
+            var matches = ApplyFilters(markets, cryptoCriteria)
+                .Where(m => tradableBaseAssets.Contains(m.Symbol)).ToList();
+            var candidates = ConvertToScreenerInfo(matches.Take(cryptoCriteria.Limit).ToList());
             _logger.LogInformation("CoinGecko 筛选完成，结果数量: {Count}", candidates.Count);
-            return ConvertToScreenerInfo(candidates);
+            return new(candidates, "CoinGecko / Binance USDT 现货",
+                markets.Count - matches.Count, matches.Count - candidates.Count,
+                "排除数仅统计本次抓取样本，包含不满足条件、关键筛选字段缺失、锚定型代币或无对应交易对。");
         }
         // 用户取消与已带用户友好信息的 FriendlyException 原样上抛，不二次包装
         catch (Exception ex) when (ex is not (OperationCanceledException or FriendlyException))
@@ -150,8 +151,8 @@ public sealed class CryptoScreenerService(
         {
             Name = m.Name,
             Symbol = m.Symbol.ToUpperInvariant(),
-            Current = m.CurrentPrice ?? 0,
-            Pct = m.PriceChangePercentage24h ?? 0,
+            Current = m.CurrentPrice,
+            Pct = m.PriceChangePercentage24h,
             Amount = m.TotalVolume ?? 0,
             Mc = m.MarketCap ?? 0,
             Fmc = m.FullyDilutedValuation ?? 0,
@@ -169,15 +170,15 @@ public sealed class CryptoScreenerService(
     /// Binance 兜底筛选：当 CoinGecko 不可用时，从币安获取 USDT 交易对行情。
     /// 币安行情不含市值/排名/供应量/7d/30d，遇到这类条件直接失败，见 <see cref="ApplyBinanceFilters"/>。
     /// </summary>
-    private async Task<List<ScreenerAssetInfo>> FetchFromBinanceFallbackAsync(CryptoCriteria criteria, CancellationToken cancellationToken)
+    private async Task<AssetScreenerResult> FetchFromBinanceFallbackAsync(CryptoCriteria criteria, CancellationToken cancellationToken)
     {
         var tickers = await _binanceService.GetAll24hrTickersFullAsync(cancellationToken);
 
         // 仅保留指定计价货币的交易对（默认 USDT），排除锚定型交易对。
         // 兜底行情没有 30d 涨跌幅，价格带比 CoinGecko 路径收窄到 0.97–1.03 以降低误伤
         var quoteCurrency = string.IsNullOrWhiteSpace(criteria.QuoteCurrency) ? "USDT" : criteria.QuoteCurrency;
-        var filtered = tickers.Where(t =>
-            t.Symbol.EndsWith(quoteCurrency, StringComparison.OrdinalIgnoreCase) &&
+        var quoteTickers = tickers.Where(t => t.Symbol.EndsWith(quoteCurrency, StringComparison.OrdinalIgnoreCase)).ToList();
+        var filtered = quoteTickers.Where(t =>
             !(t.LastPrice is >= 0.97m and <= 1.03m && t.PriceChangePercent is > -1m and < 1m)).ToList();
 
         // 应用 Binance 支持的筛选条件（价格变化、成交量、当前价）
@@ -189,7 +190,9 @@ public sealed class CryptoScreenerService(
             .Take(criteria.Limit)
             .ToList();
 
-        return ConvertBinanceToScreenerInfo(limited);
+        return new(ConvertBinanceToScreenerInfo(limited), "Binance（CoinGecko 不可用）",
+            quoteTickers.Count - filtered.Count, filtered.Count - limited.Count,
+            "排除数仅统计当前计价货币交易对。币安兜底不提供市值、排名、供应量及 7/30 日涨跌幅。");
     }
 
     /// <summary>
@@ -253,7 +256,7 @@ public sealed class CryptoScreenerService(
                 Name = baseAsset,
                 Symbol = baseAsset,
                 Current = t.LastPrice,
-                Pct = t.PriceChangePercent ?? 0,
+                Pct = t.PriceChangePercent,
                 Amount = t.QuoteVolume,
                 Mc = 0,            // Binance 不提供市值
                 Fmc = 0,

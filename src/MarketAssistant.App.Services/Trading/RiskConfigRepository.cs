@@ -1,7 +1,5 @@
-using System.Text.Json;
 using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Trading.Models;
-using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Services.Trading;
 
@@ -10,8 +8,8 @@ namespace MarketAssistant.Services.Trading;
 /// </summary>
 internal sealed class RiskConfigRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, environment, logger)
+    TradingEnvironment environment,
+    Microsoft.Extensions.Logging.ILogger logger) : TradingEnvironmentRepositoryBase(schema, environment, logger)
 {
     public async Task<RiskConfig> LoadRiskConfigAsync(CancellationToken ct = default)
     {
@@ -19,7 +17,7 @@ internal sealed class RiskConfigRepository(
         await using var conn = await OpenConnectionAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT config_json FROM risk_config WHERE environment = @environment AND market_type = @marketType";
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@marketType", (int)MarketType.Crypto);
 
         var result = await cmd.ExecuteScalarAsync(ct);
@@ -39,7 +37,7 @@ internal sealed class RiskConfigRepository(
             VALUES (@environment, @marketType, @configJson, @updatedAt)
             ON CONFLICT(environment, market_type) DO UPDATE SET config_json = @configJson, updated_at = @updatedAt
             """;
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@marketType", (int)MarketType.Crypto);
         cmd.Parameters.AddWithValue("@configJson", JsonSerializer.Serialize(config));
         cmd.Parameters.AddWithValue("@updatedAt", DateTime.UtcNow.ToString("O"));

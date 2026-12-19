@@ -12,7 +12,8 @@ namespace MarketAssistant.Services.Trading.Exchanges;
 /// <param name="accountService">账户服务（现货或合约）</param>
 /// <param name="exchangeName">交易所显示名（"Binance" / "Binance Spot Testnet" / "Binance Futures" / "Binance Futures Testnet"）</param>
 /// <param name="positionSide">合约单向模式下默认持仓方向（"BOTH"），现货传 null</param>
-public class BinanceExchangeClient(BinanceAccountServiceBase accountService, string exchangeName, string? positionSide = null) : IExchangeClient
+public class BinanceExchangeClient(BinanceAccountServiceBase accountService, string exchangeName, string? positionSide = null)
+    : IExchangeClient, IInstrumentRules, IExchangeInstruments
 {
     private readonly BinanceAccountServiceBase _accountService = accountService;
     private readonly string _exchangeName = exchangeName;
@@ -24,6 +25,15 @@ public class BinanceExchangeClient(BinanceAccountServiceBase accountService, str
     /// 合约模式由 positionSide 是否为 null 决定（合约传 "BOTH"，现货传 null）
     /// </summary>
     public bool IsFutures => !string.IsNullOrEmpty(_positionSide);
+
+    /// <summary>币安的下单响应只有成交量，手续费资产要回查订单才有。</summary>
+    public bool PlacementResponseOmitsCommission => true;
+
+    public Task<InstrumentRules> GetInstrumentRulesAsync(string instrumentSymbol, CancellationToken ct) =>
+        _accountService.GetInstrumentRulesAsync(instrumentSymbol, ct);
+
+    public Task<IReadOnlyList<string>> GetTradableSymbolsAsync(CancellationToken ct = default) =>
+        _accountService.GetTradableSymbolsAsync(ct);
 
     public async Task<ExchangeAccountInfo> GetAccountInfoAsync(CancellationToken ct = default)
     {

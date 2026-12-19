@@ -109,34 +109,34 @@ public class BinanceAuthServiceTest
     private static ITradingCredentialStore CreateCredentialStore(TradingMode mode, string apiKey, string secretKey)
     {
         var store = new FakeTradingCredentialStore();
-        store.SetCredentials(mode, apiKey, secretKey);
+        store.SetCredentials(TradingVenue.Binance, mode, apiKey, secretKey);
         return store;
     }
 
     private sealed class FakeTradingCredentialStore : ITradingCredentialStore
     {
-        private readonly Dictionary<TradingMode, (string ApiKey, string SecretKey)> _cache = [];
+        private readonly Dictionary<(TradingVenue Venue, TradingMode Mode), (string ApiKey, string SecretKey)> _cache = [];
 
-        public (string ApiKey, string SecretKey) GetCredentials(TradingMode mode)
+        public (string ApiKey, string SecretKey) GetCredentials(TradingVenue venue, TradingMode mode)
         {
-            return _cache.TryGetValue(mode, out var creds) ? creds : (string.Empty, string.Empty);
+            return _cache.TryGetValue((venue, mode), out var creds) ? creds : (string.Empty, string.Empty);
         }
 
-        public void SetCredentials(TradingMode mode, string apiKey, string secretKey)
+        public void SetCredentials(TradingVenue venue, TradingMode mode, string apiKey, string secretKey)
         {
-            _cache[mode] = (apiKey, secretKey);
+            _cache[(venue, mode)] = (apiKey, secretKey);
         }
 
-        public bool IsConfigured(TradingMode mode)
+        public bool IsConfigured(TradingVenue venue, TradingMode mode)
         {
-            if (!_cache.TryGetValue(mode, out var creds))
+            if (!_cache.TryGetValue((venue, mode), out var creds))
                 return false;
             return !string.IsNullOrEmpty(creds.ApiKey) && !string.IsNullOrEmpty(creds.SecretKey);
         }
 
-        public void ClearCredentials(TradingMode mode)
+        public void ClearCredentials(TradingVenue venue, TradingMode mode)
         {
-            _cache.Remove(mode);
+            _cache.Remove((venue, mode));
         }
     }
 }

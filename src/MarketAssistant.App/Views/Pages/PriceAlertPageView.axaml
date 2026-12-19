@@ -58,30 +58,43 @@
 
     <Grid Margin="{StaticResource PagePadding}" RowDefinitions="Auto,*">
 
-        <!-- ===== 页签栏：固定在内容区顶部，不随内容滚动 ===== -->
-        <Border Grid.Row="0"
-                Background="{DynamicResource CardBackgroundBrush}"
-                BorderThickness="{StaticResource NoBorderThickness}"
-                CornerRadius="{StaticResource CardCornerRadius}"
-                Margin="{StaticResource BottomMargin}">
-            <StackPanel Orientation="Horizontal" Margin="{StaticResource HorizontalMargin}">
-                <Button Classes="underline-tab" Content="告警规则"
-                        Classes.selected="{Binding IsRulesTabSelected}"
-                        Command="{Binding SelectTabCommand}" CommandParameter="0"/>
-                <Button Classes="underline-tab" Content="告警历史"
-                        Classes.selected="{Binding IsHistoryTabSelected}"
-                        Command="{Binding SelectTabCommand}" CommandParameter="1"/>
+        <!-- ===== 页头：固定在内容区顶部，不随内容滚动。规则视图给新建/全部历史，历史视图给返回 ===== -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="{StaticResource BottomMargin}">
+            <TextBlock Grid.Column="0" Text="告警规则" Classes="card-title" VerticalAlignment="Center"
+                       IsVisible="{Binding IsRulesVisible}"/>
+            <TextBlock Grid.Column="0" Text="全部告警历史" Classes="card-title" VerticalAlignment="Center"
+                       IsVisible="{Binding IsHistoryVisible}"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                        IsVisible="{Binding IsRulesVisible}">
+                <Button Content="{Binding CreateFormToggleText}"
+                        Command="{Binding ToggleCreateFormCommand}"
+                        Classes="btn-primary"/>
+                <Button Content="{Binding AllHistoryButtonText}"
+                        Command="{Binding ShowAllHistoryCommand}"
+                        Classes="btn-secondary"/>
             </StackPanel>
-        </Border>
+            <Button Grid.Column="1" Content="返回规则"
+                    Command="{Binding BackToRulesCommand}"
+                    Classes="btn-secondary"
+                    IsVisible="{Binding IsHistoryVisible}"/>
+        </Grid>
 
         <!-- ===== 规则管理：表单与列表同处一个滚动区，窄窗下不会把列表压没 ===== -->
-        <ScrollViewer Grid.Row="1" IsVisible="{Binding IsRulesTabSelected}">
-            <Grid RowDefinitions="Auto,Auto,Auto">
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding IsRulesVisible}">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+
+                <!-- 通知关闭提示是页面级状态，与建规则无关，不随表单折叠消失 -->
+                <controls:StatusBanner Grid.Row="0"
+                                       Severity="Warning"
+                                       Message="桌面通知已关闭：告警触发状态仍会记录，但不会显示弹窗。请在“设置 → 通知设置”中开启通知。"
+                                       IsVisible="{Binding !IsNotificationEnabled}"
+                                       Margin="{StaticResource BottomMargin}"/>
 
                 <!-- 创建规则卡片：与其它卡片同表面。不用 SelectedBackgroundBrush 铺底——
                      那是"选中项"的令牌，大面积铺开会变成整页第二个强调色焦点，
                      输入框的 SunkenBackgroundBrush 在其上也读不出凹陷层次。 -->
-                <Border Grid.Row="0"
+                <Border Grid.Row="1"
+                        IsVisible="{Binding IsCreateFormExpanded}"
                         Background="{DynamicResource CardBackgroundBrush}"
                         BorderThickness="{StaticResource NoBorderThickness}"
                         CornerRadius="{StaticResource CardCornerRadius}"
@@ -89,7 +102,7 @@
                         Margin="{StaticResource BottomMargin}">
                     <StackPanel Spacing="{StaticResource DefaultSpacing}">
                         <StackPanel Spacing="{StaticResource TinySpacing}">
-                            <TextBlock Text="创建告警规则" Classes="card-title"/>
+                            <TextBlock Text="{Binding FormTitleText}" Classes="card-title"/>
                             <TextBlock Text="持续告警进入目标区间提醒一次、离开后自动复位；勾选“仅提醒一次”则触发后自动停用，可手动重新启用。"
                                        Classes="caption"
                                        TextWrapping="Wrap"/>
@@ -184,15 +197,21 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- 选项与提交：复选框在左、主按钮在右，与字段同一基线 -->
-                        <Grid ColumnDefinitions="*,Auto">
+                        <!-- 选项与提交：复选框在左、提交在右，与字段同一基线；编辑时多一个取消 -->
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
                             <CheckBox Grid.Column="0"
                                       Content="仅提醒一次"
                                       IsChecked="{Binding NewRuleIsOneTime}"
                                       VerticalAlignment="Center"
                                       ToolTip.Tip="触发一次后自动停用；可手动重新启用。默认持续告警，离开目标区间后自动复位。"/>
                             <Button Grid.Column="1"
-                                    Content="创建告警"
+                                    Content="取消编辑"
+                                    Command="{Binding CancelEditCommand}"
+                                    Classes="btn-secondary"
+                                    IsVisible="{Binding IsEditing}"
+                                    VerticalAlignment="Center"/>
+                            <Button Grid.Column="2"
+                                    Content="{Binding SubmitButtonText}"
                                     Command="{Binding AddRuleCommand}"
                                     Classes="btn-primary"
                                     MinWidth="{StaticResource MediumButtonMinWidth}"
@@ -263,14 +282,10 @@
                                           VerticalAlignment="Center"/>
                             </StackPanel>
                         </Expander>
-
-                        <controls:StatusBanner Severity="Warning"
-                                               Message="桌面通知已关闭：告警触发状态仍会记录，但不会显示弹窗。请在“设置 → 通知设置”中开启通知。"
-                                               IsVisible="{Binding !IsNotificationEnabled}"/>
                     </StackPanel>
                 </Border>
 
-                <Grid Grid.Row="1"
+                <Grid Grid.Row="2"
                       ColumnDefinitions="*,Auto,Auto"
                       Margin="{StaticResource SmallBottomMargin}">
                     <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
@@ -289,7 +304,7 @@
                                         Text="{Binding Rules.Count, StringFormat='{}{0} 条'}"/>
                 </Grid>
 
-                <Grid Grid.Row="2">
+                <Grid Grid.Row="3">
                     <!-- 首屏骨架：5 条规则卡的结构克隆（同列宽、同内边距、同开关与删除按钮尺寸） -->
                     <controls:SkeletonList Count="5"
                                            Spacing="{StaticResource SmallSpacing}"
@@ -300,7 +315,7 @@
                                                        Background="{DynamicResource ItemBackgroundBrush}"
                                                        CornerRadius="{StaticResource CardCornerRadius}"
                                                        Padding="{StaticResource DefaultPadding}">
-                                    <Grid ColumnDefinitions="2*,1.2*,1.2*,1.6*,Auto,Auto"
+                                    <Grid ColumnDefinitions="2*,1.2*,1.2*,1.6*,Auto,Auto,Auto"
                                           ColumnSpacing="{StaticResource DefaultSpacing}">
                                         <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}" VerticalAlignment="Center">
                                             <controls:SkeletonLines Row="BodySm" LineCount="1" LineWidths="104"/>
@@ -320,13 +335,18 @@
                                             <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="66"/>
                                             <controls:SkeletonLines Row="Caption" LineCount="1" LineWidths="56"/>
                                         </StackPanel>
-                                        <!-- 开关与删除按钮：与真实控件同尺寸 -->
+                                        <!-- 开关、编辑与删除按钮：与真实控件同尺寸 -->
                                         <Border Grid.Column="4"
                                                 Classes="skeleton"
                                                 Width="40" Height="20"
                                                 CornerRadius="10"
                                                 VerticalAlignment="Center"/>
                                         <Border Grid.Column="5"
+                                                Classes="skeleton"
+                                                Width="48" Height="32"
+                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                VerticalAlignment="Center"/>
+                                        <Border Grid.Column="6"
                                                 Classes="skeleton skeleton-circle"
                                                 Width="{StaticResource SmallIconButtonSize}"
                                                 Height="{StaticResource SmallIconButtonSize}"
@@ -351,7 +371,7 @@
                                         BorderThickness="{StaticResource NoBorderThickness}"
                                         CornerRadius="{StaticResource CardCornerRadius}"
                                         Padding="{StaticResource DefaultPadding}">
-                                    <Grid ColumnDefinitions="2*,1.2*,1.2*,1.6*,Auto,Auto"
+                                    <Grid ColumnDefinitions="2*,1.2*,1.2*,1.6*,Auto,Auto,Auto"
                                           ColumnSpacing="{StaticResource DefaultSpacing}">
                                         <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SmallSpacing}">
                                             <Ellipse Grid.Column="0"
@@ -425,7 +445,7 @@
 
                                         <!-- 行容器是 ItemsControl + Border（无整行选中），开关可直接放行内 -->
                                         <ToggleSwitch Grid.Column="4"
-                                                      Width="48"
+                                                      Width="{StaticResource ToggleSwitchWidth}"
                                                       VerticalAlignment="Center"
                                                       IsChecked="{Binding Enabled, Mode=OneWay}"
                                                       Command="{Binding $parent[UserControl].((vm:PriceAlertPageViewModel)DataContext).ToggleRuleCommand}"
@@ -433,6 +453,13 @@
                                                       ToolTip.Tip="{Binding StatusText}"/>
 
                                         <Button Grid.Column="5"
+                                                Content="编辑"
+                                                Classes="btn-secondary btn-sm"
+                                                Command="{Binding $parent[UserControl].((vm:PriceAlertPageViewModel)DataContext).EditRuleCommand}"
+                                                CommandParameter="{Binding Id}"
+                                                VerticalAlignment="Center"/>
+
+                                        <Button Grid.Column="6"
                                                 Classes="btn-icon-sm"
                                                 Command="{Binding $parent[UserControl].((vm:PriceAlertPageViewModel)DataContext).RemoveRuleCommand}"
                                                 CommandParameter="{Binding Id}"
@@ -459,9 +486,9 @@
             </Grid>
         </ScrollViewer>
 
-        <!-- ===== 告警历史 ===== -->
+        <!-- ===== 告警历史（下钻视图，经页头「全部历史」进入、页头返回） ===== -->
         <views:AlertHistoryView Grid.Row="1"
                                 DataContext="{Binding AlertHistory}"
-                                IsVisible="{Binding $parent[UserControl].((vm:PriceAlertPageViewModel)DataContext).IsHistoryTabSelected}"/>
+                                IsVisible="{Binding $parent[UserControl].((vm:PriceAlertPageViewModel)DataContext).IsHistoryVisible}"/>
     </Grid>
 </UserControl>

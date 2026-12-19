@@ -1,12 +1,10 @@
 using System.ComponentModel;
 using MarketAssistant.Agents.Tools.Abstractions;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Services.Trading;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Agents.Tools.Crypto;
@@ -17,7 +15,7 @@ namespace MarketAssistant.Agents.Tools.Crypto;
 /// </summary>
 public class CryptoTradingExecutionTools(
     CryptoPortfolioService portfolioService,
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     ILogger<CryptoTradingExecutionTools> logger) : ITradingExecutionTools
 {
     private readonly CryptoPortfolioService _portfolioService = portfolioService;

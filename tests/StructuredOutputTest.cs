@@ -274,7 +274,7 @@ public sealed class StructuredOutputTest
             .Select(descriptor => descriptor.ImplementationType)
             .ToHashSet();
 
-        Assert.HasCount(7, parserRegistrations);
+        Assert.HasCount(8, parserRegistrations);
         Assert.Contains(typeof(CoordinatorCardParser), parserRegistrations);
         Assert.Contains(typeof(FinancialCardParser), parserRegistrations);
         Assert.Contains(typeof(FundamentalCardParser), parserRegistrations);
@@ -282,30 +282,10 @@ public sealed class StructuredOutputTest
         Assert.Contains(typeof(NewsCardParser), parserRegistrations);
         Assert.Contains(typeof(TechnicalCardParser), parserRegistrations);
         Assert.Contains(typeof(CryptoMetricsCardParser), parserRegistrations);
+        Assert.Contains(typeof(OnChainCardParser), parserRegistrations);
 
         // 转换器消费整条解析器责任链，必须与解析器同容器注册
         Assert.Contains(descriptor => descriptor.ServiceType == typeof(AdaptiveCardConverter), services);
-    }
-
-    [TestMethod]
-    [TestCategory("Unit")]
-    [DataRow(TradingMode.SpotDemo, TradingMode.LiveSpot, true, true)]
-    [DataRow(TradingMode.FuturesTestnet, TradingMode.LiveFutures, true, true)]
-    [DataRow(TradingMode.SpotDemo, TradingMode.LiveSpot, false, false)]
-    [DataRow(TradingMode.LiveSpot, TradingMode.LiveSpot, true, false)]
-    [DataRow(TradingMode.LiveSpot, TradingMode.SpotDemo, true, false)]
-    public void TradingEnvironment_ShouldRequireConfirmationOnlyWhenRunningMonitorSwitchesToLive(
-        TradingMode currentMode,
-        TradingMode targetMode,
-        bool isMonitorRunning,
-        bool expected)
-    {
-        var actual = TradingEnvironmentService.RequiresLiveModeConfirmation(
-            currentMode,
-            targetMode,
-            isMonitorRunning);
-
-        Assert.AreEqual(expected, actual);
     }
 
     private sealed class ValidationRoot

@@ -1,4 +1,7 @@
+using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services.Trading;
+using MarketAssistant.Services.Trading.Exchanges;
+using MarketAssistant.Trading.Abstractions;
 using Moq;
 
 namespace TestMarketAssistant.Trading;
@@ -44,68 +47,35 @@ public sealed class ApiHealthMonitorTest
 
     [TestMethod]
     [TestCategory("Unit")]
-    public void Reset_ShouldClearAllState()
+    public async Task HealthTrackingExchangeClient_UserCancellation_ShouldNotRecordFailure()
     {
         var monitor = new ApiHealthMonitor();
-        monitor.RecordFailure();
-        monitor.RecordFailure();
-
-        monitor.Reset();
-
-        Assert.AreEqual(0, monitor.FailureCount);
-        Assert.AreEqual(0, monitor.ConsecutiveFailures);
-        Assert.IsFalse(monitor.IsUnhealthy(1));
-    }
-
-    [TestMethod]
-    [TestCategory("Unit")]
-    public async Task RoutingExchangeClient_UserCancellation_ShouldNotRecordFailure()
-    {
-        var monitor = new ApiHealthMonitor();
-        var userSettingService = new Moq.Mock<MarketAssistant.Services.Settings.IUserSettingService>();
-        userSettingService
-            .Setup(service => service.CurrentSetting)
-            .Returns(new MarketAssistant.Applications.Settings.UserSetting
-            {
-                CryptoTradingMode = MarketAssistant.Trading.Models.TradingMode.SpotDemo
-            });
-        var monitorProvider = new Moq.Mock<IMarketMonitorProvider>();
-        var environment = new TradingEnvironmentService(
-            userSettingService.Object,
-            monitorProvider.Object,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<TradingEnvironmentService>.Instance);
 
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        var innerClient = new Moq.Mock<MarketAssistant.Trading.Abstractions.IExchangeClient>();
+        var innerClient = new Mock<IExchangeClient>();
         innerClient
-            .Setup(client => client.GetAccountInfoAsync(Moq.It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new MarketAssistant.Infrastructure.Core.FriendlyException(
+            .Setup(client => client.GetAccountInfoAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new FriendlyException(
                 "已取消",
                 new TaskCanceledException("User canceled", null, cts.Token)));
 
-        var routingClient = new MarketAssistant.Services.Trading.Exchanges.RoutingExchangeClient(
-            environment,
-            new Dictionary<MarketAssistant.Trading.Models.TradingMode, MarketAssistant.Trading.Abstractions.IExchangeClient>
-            {
-                [MarketAssistant.Trading.Models.TradingMode.SpotDemo] = innerClient.Object
-            },
-            monitor);
+        var trackingClient = new HealthTrackingExchangeClient(innerClient.Object, monitor);
 
-        await Assert.ThrowsExactlyAsync<MarketAssistant.Infrastructure.Core.FriendlyException>(
-            () => routingClient.GetAccountInfoAsync(cts.Token));
+        await Assert.ThrowsExactlyAsync<FriendlyException>(
+            () => trackingClient.GetAccountInfoAsync(cts.Token));
 
         Assert.AreEqual(0, monitor.FailureCount, "调用方主动取消不得计入 API 故障");
 
         // 未取消令牌下的 TaskCanceledException（如 HttpClient 超时）应计入故障
         using var uncancelledCts = new CancellationTokenSource();
         innerClient
-            .Setup(client => client.GetAccountInfoAsync(Moq.It.IsAny<CancellationToken>()))
+            .Setup(client => client.GetAccountInfoAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TaskCanceledException("HttpClient.Timeout elapsed"));
 
         await Assert.ThrowsExactlyAsync<TaskCanceledException>(
-            () => routingClient.GetAccountInfoAsync(uncancelledCts.Token));
+            () => trackingClient.GetAccountInfoAsync(uncancelledCts.Token));
 
         Assert.AreEqual(1, monitor.FailureCount, "非主动取消的超时应计入 API 故障");
     }

@@ -31,8 +31,16 @@ public partial class AssetSelectionPageViewModel
 
     public bool HasAppliedCriteria => !string.IsNullOrEmpty(SelectionResult?.AppliedCriteria);
 
+    public bool HasScreeningDetails => !string.IsNullOrWhiteSpace(SelectionResult?.ScreeningDetails);
+
+    public string ScreeningDetailsText => SelectionResult?.ScreeningDetails ?? string.Empty;
+
+    public string EmptyResultTitle => SelectionResult?.CandidateCount > 0
+        ? "有候选标的，但 AI 未给出推荐"
+        : "未筛出符合条件的标的";
+
     /// <summary>结果头下方的“已应用的筛选条件”文案。</summary>
-    public string AppliedCriteriaText => $"筛选条件：{SelectionResult?.AppliedCriteria}";
+    public string AppliedCriteriaText => $"AI 根据本次输入生成的筛选条件：{SelectionResult?.AppliedCriteria}";
 
     /// <summary>
     /// 推荐投资标的列表（用于UI绑定）。
@@ -87,6 +95,9 @@ public partial class AssetSelectionPageViewModel
         OnPropertyChanged(nameof(HasRecommendations));
         OnPropertyChanged(nameof(HasRiskWarnings));
         OnPropertyChanged(nameof(HasAppliedCriteria));
+        OnPropertyChanged(nameof(HasScreeningDetails));
+        OnPropertyChanged(nameof(ScreeningDetailsText));
+        OnPropertyChanged(nameof(EmptyResultTitle));
         OnPropertyChanged(nameof(AppliedCriteriaText));
         OnPropertyChanged(nameof(RecommendationCountText));
         OnPropertyChanged(nameof(ResultSubtitle));

@@ -1,16 +1,17 @@
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.DataProviders.Web3;
 
 namespace MarketAssistant.Applications.Favorites;
 
 /// <summary>
 /// 收藏（自选）代码归一化工具：所有写入/查询路径共用唯一入口，
 /// 保证 SQLite 文本比较（区分大小写）下收藏状态判定一致。
-/// 规则：统一大写；A股剥离 SH/SZ/BJ 交易所前缀；虚拟币保持交易对原样（大写）。
+/// 规则：统一大写；A股剥离 SH/SZ/BJ 交易所前缀；虚拟币保持交易对原样（大写）；
+/// 链上代币（含 ':'）交给 <see cref="CryptoAssetRef"/> 规范化——地址大小写有意义，不能大写。
 /// </summary>
 public static class FavoriteCodeNormalizer
 {
     /// <summary>
-    /// 按市场归一化收藏代码（如 sh600519 → 600519、btcusdt → BTCUSDT）。
+    /// 按市场归一化收藏代码（如 sh600519 → 600519、btcusdt → BTCUSDT、Ethereum:0xAbc… → ethereum:0xabc…）。
     /// </summary>
     /// <param name="code">原始资产代码（可能带交易所前缀或大小写混杂）</param>
     /// <param name="marketType">资产所属市场</param>
@@ -19,6 +20,11 @@ public static class FavoriteCodeNormalizer
     {
         if (string.IsNullOrWhiteSpace(code))
             return string.Empty;
+
+        if (marketType == MarketType.Crypto && CryptoAssetRef.IsChainToken(code))
+        {
+            return CryptoAssetRef.Parse(code).Key;
+        }
 
         var normalized = code.Trim().ToUpperInvariant();
 
