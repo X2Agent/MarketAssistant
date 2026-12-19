@@ -1,4 +1,6 @@
 using System.Net.Http;
+using MarketAssistant.Agents.Tools.Models.Crypto;
+using MarketAssistant.Applications.Market;
 using MarketAssistant.DataProviders;
 using MarketAssistant.Services.Trading;
 using MarketAssistant.Trading.Abstractions;
@@ -44,7 +46,9 @@ public sealed class RiskManagerGateTest
         RiskConfig? config = null,
         AccountBalanceSummary? portfolio = null,
         List<Position>? localPositions = null,
-        List<ExchangePosition>? exchangePositions = null)
+        List<ExchangePosition>? exchangePositions = null,
+        IEnumerable<IVenueDerivativesSource>? venueSources = null,
+        TradingVenue venue = TradingVenue.Binance)
     {
         var exchange = new Mock<IExchangeClient>();
         exchange.SetupGet(c => c.IsFutures).Returns(isFutures);
@@ -61,20 +65,18 @@ public sealed class RiskManagerGateTest
         exchange.Setup(c => c.GetPositionsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(exchangePositions ?? []);
 
-        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         portfolioService
             .Setup(s => s.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ReturnsAsync(portfolio ?? AllUsdtPortfolio());
 
-        var data = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var data = new Mock<TradingDataService>(
+            new TradingEnvironment(venue, isFutures ? TradingMode.LiveFutures : TradingMode.LiveSpot),
+            NullLogger<TradingDataService>.Instance);
         data.Setup(s => s.LoadRiskConfigAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(config ?? OpenConfig());
         data.Setup(s => s.GetTodayStatsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DailyStats());
-        data.Setup(s => s.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((false, string.Empty, (DateTime?)null));
-        data.Setup(s => s.SaveTradingHaltAsync(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
         data.Setup(s => s.SaveAccountSnapshotAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         data.Setup(s => s.GetPeakAccountValueAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
@@ -87,8 +89,8 @@ public sealed class RiskManagerGateTest
         var apiHealth = new ApiHealthMonitor();
         var manager = new RiskManager(
             data.Object, portfolioService.Object, exchange.Object,
-            new TradingHaltState(data.Object, NullLogger<TradingHaltState>.Instance),
-            apiHealth, NullLogger<RiskManager>.Instance, null, null);
+            TradingRuntimeTestKit.CreateHaltState(),
+            apiHealth, NullLogger<RiskManager>.Instance, venueSources, null);
 
         return new RiskContext(manager, data, portfolioService, exchange, apiHealth);
     }
@@ -521,21 +523,18 @@ public sealed class RiskManagerGateTest
     public void EvaluateFundingGuard_NearSettlement_AdverseRate_ShouldRejectPayingSideOnly()
     {
         var config = new RiskConfig { FundingRateGuardMinutes = 30, FundingRateTolerancePercent = 0.03m };
-        var premium = new BinancePremiumIndexResponse
-        {
-            LastFundingRate = 0.0005m, // 0.05%，正费率
-            NextFundingTime = DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeMilliseconds()
-        };
+        var quote = FundingQuote(ratePercent: 0.05m, minutesToSettlement: 3); // 正费率
 
         // 正费率多头付费：Buy 被推迟，Sell（空头收费）放行
         var buyRejected = RiskManager.EvaluateFundingGuard(
-            Symbol, premium, OrderSide.Buy, config, DateTime.UtcNow);
+            Symbol, quote, OrderSide.Buy, config, DateTime.UtcNow);
         Assert.IsFalse(buyRejected!.Passed);
         StringAssert.Contains(buyRejected.Reason ?? string.Empty, "距资金结算");
         StringAssert.Contains(buyRejected.Reason ?? string.Empty, "买入（多头）");
+        StringAssert.Contains(buyRejected.Reason ?? string.Empty, DerivativesVenues.Binance, "拒单原因要说明是哪个场所的费率");
 
         var sellAllowed = RiskManager.EvaluateFundingGuard(
-            Symbol, premium, OrderSide.Sell, config, DateTime.UtcNow);
+            Symbol, quote, OrderSide.Sell, config, DateTime.UtcNow);
         Assert.IsNull(sellAllowed, "正费率下空头是收费方，不应拦单");
     }
 
@@ -544,19 +543,15 @@ public sealed class RiskManagerGateTest
     public void EvaluateFundingGuard_NegativeRate_ShouldRejectShortPayingSide()
     {
         var config = new RiskConfig { FundingRateGuardMinutes = 30, FundingRateTolerancePercent = 0.03m };
-        var premium = new BinancePremiumIndexResponse
-        {
-            LastFundingRate = -0.0005m, // 负费率：空头付费、多头收费
-            NextFundingTime = DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeMilliseconds()
-        };
+        var quote = FundingQuote(ratePercent: -0.05m, minutesToSettlement: 3); // 负费率：空头付费、多头收费
 
         var sellRejected = RiskManager.EvaluateFundingGuard(
-            Symbol, premium, OrderSide.Sell, config, DateTime.UtcNow);
+            Symbol, quote, OrderSide.Sell, config, DateTime.UtcNow);
         Assert.IsFalse(sellRejected!.Passed);
         StringAssert.Contains(sellRejected.Reason ?? string.Empty, "卖出（空头）");
 
         var buyAllowed = RiskManager.EvaluateFundingGuard(
-            Symbol, premium, OrderSide.Buy, config, DateTime.UtcNow);
+            Symbol, quote, OrderSide.Buy, config, DateTime.UtcNow);
         Assert.IsNull(buyAllowed, "负费率下多头是收费方，不应拦单");
     }
 
@@ -567,35 +562,26 @@ public sealed class RiskManagerGateTest
         var config = new RiskConfig { FundingRateGuardMinutes = 30, FundingRateTolerancePercent = 0.03m };
 
         // 距结算超过护栏窗口：不临近结算，放行
-        var far = RiskManager.EvaluateFundingGuard(Symbol, new BinancePremiumIndexResponse
-        {
-            LastFundingRate = 0.0005m,
-            NextFundingTime = DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeMilliseconds()
-        }, OrderSide.Buy, config, DateTime.UtcNow);
+        var far = RiskManager.EvaluateFundingGuard(
+            Symbol, FundingQuote(ratePercent: 0.05m, minutesToSettlement: 120), OrderSide.Buy, config, DateTime.UtcNow);
         Assert.IsNull(far);
 
         // |费率| 低于容忍阈值：视为噪声，放行
-        var noise = RiskManager.EvaluateFundingGuard(Symbol, new BinancePremiumIndexResponse
-        {
-            LastFundingRate = 0.0001m, // 0.01% < 0.03%
-            NextFundingTime = DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeMilliseconds()
-        }, OrderSide.Buy, config, DateTime.UtcNow);
+        var noise = RiskManager.EvaluateFundingGuard(
+            Symbol, FundingQuote(ratePercent: 0.01m, minutesToSettlement: 3), OrderSide.Buy, config, DateTime.UtcNow); // 0.01% < 0.03%
         Assert.IsNull(noise);
 
-        // 交易所未返回下次结算时间：无从判定，放行
-        var noSchedule = RiskManager.EvaluateFundingGuard(Symbol, new BinancePremiumIndexResponse
-        {
-            LastFundingRate = 0.0005m,
-            NextFundingTime = 0
-        }, OrderSide.Buy, config, DateTime.UtcNow);
+        // 场所未给出下次结算时间：无从判定，放行
+        var noSchedule = RiskManager.EvaluateFundingGuard(
+            Symbol, FundingQuote(ratePercent: 0.05m, minutesToSettlement: null), OrderSide.Buy, config, DateTime.UtcNow);
         Assert.IsNull(noSchedule);
     }
 
     [TestMethod]
     [TestCategory("Unit")]
-    public async Task FundingGuard_MarketDataServiceUnavailable_ShouldSkipGuard()
+    public async Task FundingGuard_NoQuoteSourceRegistered_ShouldSkipGuard()
     {
-        // 资金费率护栏是择时优化（fail-open）：行情服务不可用时不得挡掉开仓
+        // 资金费率护栏是择时优化（fail-open）：没有可用行情时不得挡掉开仓
         var config = OpenConfig();
         config.FundingRateGuardMinutes = 30;
         var ctx = CreateContext(isFutures: true, config: config);
@@ -604,5 +590,84 @@ public sealed class RiskManagerGateTest
             Symbol, OrderSide.Buy, 1m, 100m, OrderType.Limit);
 
         Assert.IsTrue(result.Passed, result.Reason);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public async Task FundingGuard_QuoteQueryFails_ShouldFailOpen()
+    {
+        var config = OpenConfig();
+        config.FundingRateGuardMinutes = 30;
+        var source = new FakeFundingSource(DerivativesVenues.Binance, quote: null, failure: new HttpRequestException("模拟行情失败"));
+        var ctx = CreateContext(isFutures: true, config: config, venueSources: [source]);
+
+        var result = await ctx.Manager.ValidateOrderAsync(
+            Symbol, OrderSide.Buy, 1m, 100m, OrderType.Limit);
+
+        Assert.IsTrue(result.Passed, "行情查询失败只跳过择时护栏，不能挡掉开仓");
+        Assert.AreEqual(1, source.Calls, "失败路径也必须真的查询过该场所");
+    }
+
+    /// <summary>
+    /// 护栏必须读订单所在场所自己的费率：币安临近结算且费率对多头不利，OKX 则风平浪静。
+    /// 订单在哪个场所，就只看哪个场所——不能固定读币安，也不能被别的场所的费率误拦。
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow(TradingVenue.Binance, false, DisplayName = "币安订单：币安费率不利 → 推迟开仓")]
+    [DataRow(TradingVenue.Okx, true, DisplayName = "OKX 订单：只看 OKX 的费率，币安的不利费率与它无关")]
+    public async Task FundingGuard_ShouldReadTheOrdersOwnVenueQuote(TradingVenue orderVenue, bool expectedPassed)
+    {
+        var config = OpenConfig();
+        config.FundingRateGuardMinutes = 30;
+        config.FundingRateTolerancePercent = 0.03m;
+        var binance = new FakeFundingSource(
+            DerivativesVenues.Binance, FundingQuote(ratePercent: 0.05m, minutesToSettlement: 3));
+        var okx = new FakeFundingSource(
+            DerivativesVenues.Okx, FundingQuote(ratePercent: 0.001m, minutesToSettlement: 3, DerivativesVenues.Okx));
+        var ctx = CreateContext(isFutures: true, config: config, venueSources: [binance, okx], venue: orderVenue);
+
+        var result = await ctx.Manager.ValidateOrderAsync(
+            Symbol, OrderSide.Buy, 1m, 100m, OrderType.Limit);
+
+        Assert.AreEqual(expectedPassed, result.Passed, result.Reason);
+        Assert.AreEqual(orderVenue == TradingVenue.Binance ? 1 : 0, binance.Calls);
+        Assert.AreEqual(orderVenue == TradingVenue.Okx ? 1 : 0, okx.Calls);
+        if (!expectedPassed)
+            Assert.IsTrue(result.Deferred, "资金费护栏是推迟开仓，不是永久拒绝");
+    }
+
+    private static VenueDerivativesQuote FundingQuote(
+        decimal ratePercent, int? minutesToSettlement, string venue = DerivativesVenues.Binance) => new()
+        {
+            Venue = venue,
+            Status = VenueDataStatus.Available,
+            FundingRatePercent = ratePercent,
+            NextFundingTime = minutesToSettlement is { } minutes ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null
+        };
+
+    private sealed class FakeFundingSource(string venue, VenueDerivativesQuote? quote, Exception? failure = null)
+        : IVenueDerivativesSource
+    {
+        public int Calls { get; private set; }
+
+        public string Venue => venue;
+
+        public string SourceName => venue;
+
+        public bool SupportsBatchOpenInterest => false;
+
+        public Task<VenueDerivativesQuote?> GetPerpetualAsync(string baseAsset, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return failure is null ? Task.FromResult(quote) : Task.FromException<VenueDerivativesQuote?>(failure);
+        }
+
+        public Task<IReadOnlyDictionary<string, decimal>> GetOpenInterestByBaseSymbolAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SettledFunding>> GetSettledFundingAsync(
+            string contract, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

@@ -42,6 +42,82 @@ public sealed class SecureSettingsMigrationTest
 
     [TestMethod]
     [TestCategory("Unit")]
+    public void UserSettings_LegacyBinanceFuturesTestnetKeys_ShouldMigrateAndRemovePlaintext()
+    {
+        using var directory = new TemporaryDirectory();
+        var settingsPath = Path.Combine(directory.Path, "usersettings.json");
+        File.WriteAllText(settingsPath, """
+            {
+              "BinanceFuturesTestnetApiKey": "legacy-futures-key",
+              "BinanceFuturesTestnetSecretKey": "legacy-futures-secret"
+            }
+            """);
+        var store = new InMemorySecureSettingsStore();
+
+        var service = new UserSettingService(settingsPath, store);
+
+        StringAssert.Contains(store.Json, "legacy-futures-key");
+        StringAssert.Contains(store.Json, "legacy-futures-secret");
+        Assert.IsFalse(File.ReadAllText(settingsPath).Contains("legacy-futures", StringComparison.Ordinal));
+        Assert.AreEqual("legacy-futures-key", service.CurrentSetting.BinanceFuturesTestnetApiKey);
+        Assert.AreEqual("legacy-futures-secret", service.CurrentSetting.BinanceFuturesTestnetSecretKey);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void UserSettings_LegacyJsonWithoutOnboardingCompleted_ShouldMarkCompletedInMemory()
+    {
+        using var directory = new TemporaryDirectory();
+        var settingsPath = Path.Combine(directory.Path, "usersettings.json");
+        File.WriteAllText(settingsPath, """
+            {
+              "ProviderId": "DeepSeek",
+              "CurrentMarketType": 1
+            }
+            """);
+
+        var service = new UserSettingService(settingsPath, new InMemorySecureSettingsStore());
+
+        Assert.IsTrue(service.CurrentSetting.OnboardingCompleted);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void UserSettings_NewInstallOrPersistedFalse_ShouldRemainIncomplete()
+    {
+        using var directory = new TemporaryDirectory();
+        var settingsPath = Path.Combine(directory.Path, "usersettings.json");
+        var secretStore = new InMemorySecureSettingsStore();
+        var newInstall = new UserSettingService(settingsPath, secretStore);
+        Assert.IsFalse(newInstall.CurrentSetting.OnboardingCompleted);
+
+        newInstall.UpdateSetting(setting => setting.ThemeMode = "Dark");
+        var reloaded = new UserSettingService(settingsPath, secretStore);
+        Assert.IsFalse(reloaded.CurrentSetting.OnboardingCompleted);
+        using var document = JsonDocument.Parse(File.ReadAllText(settingsPath));
+        Assert.IsFalse(document.RootElement.GetProperty("OnboardingCompleted").GetBoolean());
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void TourCompletion_ShouldPersistAcrossServiceReload()
+    {
+        using var directory = new TemporaryDirectory();
+        var settingsPath = Path.Combine(directory.Path, "usersettings.json");
+        var secretStore = new InMemorySecureSettingsStore();
+        var service = new UserSettingService(settingsPath, secretStore);
+        var progressStore = new MainTourProgressStore(service);
+        Assert.IsFalse(progressStore.IsCompleted(MainTourProgressStore.TourId));
+
+        progressStore.MarkCompleted(MainTourProgressStore.TourId);
+
+        var reloaded = new UserSettingService(settingsPath, secretStore);
+        Assert.IsTrue(reloaded.CurrentSetting.OnboardingCompleted);
+        Assert.IsTrue(new MainTourProgressStore(reloaded).IsCompleted(MainTourProgressStore.TourId));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
     public void UserSettings_Reset_ShouldOverwriteStoredSecretsWithEmptyValues()
     {
         using var directory = new TemporaryDirectory();

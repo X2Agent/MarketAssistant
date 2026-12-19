@@ -3,10 +3,12 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:pages="using:MarketAssistant.Views.Pages"
               xmlns:providers="using:MarketAssistant.Infrastructure.Providers"
 
               xmlns:controls="using:MarketAssistant.Views.Controls"
              xmlns:converts="using:MarketAssistant.Converters"
+             xmlns:coach="clr-namespace:Coachlight.Avalonia.Targeting;assembly=Coachlight.Avalonia"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
              x:Class="MarketAssistant.Views.Pages.SettingsPageView"
              x:DataType="vm:SettingsPageViewModel">
@@ -95,7 +97,7 @@
                 <!-- 通用设置（主题 + 通知 + 日志） -->
                 <Expander Classes="section-card" IsExpanded="True" HorizontalContentAlignment="Stretch">
                 <Expander.Header>
-                    <TextBlock Text="通用设置" Classes="card-title"/>
+                    <TextBlock Text="通用设置" Classes="card-title" coach:Coachmark.Id="SettingsGeneral"/>
                 </Expander.Header>
                     <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <!-- 主题 -->
@@ -156,7 +158,7 @@
                                           Content="启用免打扰时段"
                                           VerticalAlignment="Center"
                                           HorizontalAlignment="Left"/>
-                                <!-- 小时数只需要两位数字：数字框按内容取宽（80），窄窗下整行仍放得下 -->
+                                <!-- 小时数只需要两位数字：保留上下调节按钮，宽度需容纳按钮与两位数字 -->
                                 <StackPanel Orientation="Horizontal"
                                             Spacing="{StaticResource SmallSpacing}"
                                             Margin="{StaticResource SmallLeftMargin}"
@@ -166,14 +168,14 @@
                                                    Minimum="0"
                                                    Maximum="23"
                                                    Increment="1"
-                                                   Width="80"
+                                                   Width="120"
                                                    HorizontalAlignment="Left"/>
                                     <TextBlock Text="点至" VerticalAlignment="Center"/>
                                     <NumericUpDown Value="{Binding UserSetting.AlertQuietEndHour, Mode=TwoWay}"
                                                    Minimum="0"
                                                    Maximum="23"
                                                    Increment="1"
-                                                   Width="80"
+                                                   Width="120"
                                                    HorizontalAlignment="Left"/>
                                     <TextBlock Text="点（支持跨零点）" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -256,7 +258,7 @@
                 <!-- 模型服务配置 -->
                 <Expander Classes="section-card" IsExpanded="False" HorizontalContentAlignment="Stretch">
                 <Expander.Header>
-                    <TextBlock Text="模型与服务" Classes="card-title"/>
+                    <TextBlock Text="模型与服务" Classes="card-title" coach:Coachmark.Id="SettingsModels"/>
                 </Expander.Header>
                     <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <StackPanel Spacing="{StaticResource DefaultSpacing}">
@@ -439,7 +441,7 @@
                 <!-- 市场设置区域 -->
                 <Expander Classes="section-card" IsExpanded="False" HorizontalContentAlignment="Stretch">
                 <Expander.Header>
-                    <TextBlock Text="市场与偏好" Classes="card-title"/>
+                    <TextBlock Text="市场与偏好" Classes="card-title" coach:Coachmark.Id="SettingsMarket"/>
                 </Expander.Header>
                     <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <!-- 市场类型选择 -->
@@ -449,9 +451,12 @@
                                 <RadioButton Content="A股市场" 
                                              GroupName="MarketType"
                                              IsChecked="{Binding IsAShareMarket}"/>
-                                <RadioButton Content="虚拟币市场" 
+                                <RadioButton Content="虚拟币市场"
                                              GroupName="MarketType"
                                              IsChecked="{Binding IsCryptoMarket}"/>
+                                <RadioButton Content="预测市场"
+                                             GroupName="MarketType"
+                                             IsChecked="{Binding IsPredictionMarket}"/>
                             </StackPanel>
                         </StackPanel>
 
@@ -478,7 +483,7 @@
                             <TextBlock Text="交易环境与 API 密钥"
                                        FontSize="{StaticResource BodySmFontSize}"
                                        FontWeight="{DynamicResource WeightTitle}"/>
-                            <TextBlock Text="交易模式切换与 Binance API 密钥配置已移至交易页面的「API 密钥」标签页，密钥使用 AES-GCM 加密独立存储。"
+                            <TextBlock Text="交易模式切换与交易所 API 密钥配置在交易台页签栏右上角的「交易所接入」里，密钥使用 AES-GCM 加密独立存储。"
                                        FontSize="{StaticResource CaptionFontSize}"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap"/>
@@ -502,8 +507,9 @@
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
 
-                        <!-- 投资偏好 -->
-                        <Grid ColumnDefinitions="*,16,*">
+                        <!-- 投资偏好：预测市场为只读研究、不涉及仓位与持有期限，预测市场下隐藏 -->
+                        <Grid ColumnDefinitions="*,16,*"
+                              IsVisible="{Binding !IsPredictionMarket}">
                             <!-- 风险承受能力 -->
                             <StackPanel Grid.Column="0" Spacing="{StaticResource DefaultSpacing}">
                                 <TextBlock Text="风险承受能力" Classes="form-label"/>
@@ -535,10 +541,12 @@
                     </StackPanel>
                 </Expander>
 
+                <pages:SettingsUserMemoryView DataContext="{Binding UserMemory}"/>
+
                 <!-- 知识库设置区域 -->
                 <Expander Classes="section-card" IsExpanded="False" HorizontalContentAlignment="Stretch">
                 <Expander.Header>
-                    <TextBlock Text="知识库设置" Classes="card-title"/>
+                    <TextBlock Text="知识库设置" Classes="card-title" coach:Coachmark.Id="SettingsKnowledge"/>
                 </Expander.Header>
                     <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
                         <!-- 是否加载知识库 -->
@@ -603,14 +611,20 @@
                 <!-- 市场分析师角色设置区域 -->
                 <Expander Classes="section-card" IsExpanded="False" HorizontalContentAlignment="Stretch">
                 <Expander.Header>
-                    <TextBlock Text="市场分析师角色设置" Classes="card-title"/>
+                    <TextBlock Text="市场分析师角色设置" Classes="card-title" coach:Coachmark.Id="SettingsAnalysts"/>
                 </Expander.Header>
                     <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
-                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <StackPanel Spacing="{StaticResource SmallSpacing}" IsVisible="{Binding !IsPredictionMarket}">
                             <TextBlock Text="选择参与分析讨论的角色" Classes="form-label"/>
                             <TextBlock Text="注意：启用的角色越多，消耗的Token越多"
                                        FontSize="{StaticResource CaptionFontSize}"
                                        Foreground="{DynamicResource ErrorBrush}"/>
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource SmallSpacing}" IsVisible="{Binding IsPredictionMarket}">
+                            <TextBlock Text="固定使用以下两个必需角色" Classes="form-label"/>
+                            <TextBlock Text="预测市场分析师负责单 outcome 定价分析，预测市场扫描分析师负责事件级批量扫描；如需分别指定模型，请开启下方开关。"
+                                       Classes="caption"
+                                       TextWrapping="Wrap"/>
                         </StackPanel>
 
                         <!-- 模型分配总开关：默认关闭，避免每个角色的模型输入框全部铺开造成视觉过载；
@@ -707,7 +721,8 @@
                 IsVisible="{Binding IsReady}">
             <StackPanel Orientation="Horizontal"
                         HorizontalAlignment="Right"
-                        Spacing="{StaticResource DefaultSpacing}">
+                        Spacing="{StaticResource DefaultSpacing}"
+                        coach:Coachmark.Id="SettingsFooter">
                 <Button Content="重置"
                         Command="{Binding ResetCommand}"
                         Classes="btn-secondary"

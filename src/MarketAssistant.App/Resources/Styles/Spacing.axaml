@@ -128,6 +128,7 @@
     <Thickness x:Key="LeftMargin">12,0,0,0</Thickness>
     <Thickness x:Key="SmallLeftMargin">8,0,0,0</Thickness>
     <Thickness x:Key="TinyLeftMargin">4,0,0,0</Thickness>
+    <Thickness x:Key="DefaultHorizontalMargin">12,0</Thickness>
     <Thickness x:Key="HorizontalMargin">16,0</Thickness>
     <Thickness x:Key="SmallHorizontalMargin">8,0</Thickness>
     <Thickness x:Key="TinyVerticalMargin">0,4</Thickness>
@@ -140,6 +141,8 @@
     <x:Double x:Key="SmallButtonHeight">30</x:Double>
     <x:Double x:Key="IconButtonSize">40</x:Double>
     <x:Double x:Key="SmallIconButtonSize">32</x:Double>
+    <!-- 开关：各页的 ToggleSwitch 统一宽度，行内标签与开关才对得齐 -->
+    <x:Double x:Key="ToggleSwitchWidth">48</x:Double>
 
     <x:Double x:Key="InputHeight">40</x:Double>
     <x:Double x:Key="TextAreaHeight">150</x:Double>
@@ -216,9 +219,8 @@
     <CornerRadius x:Key="ChatDrawerCornerRadius">12,0,0,12</CornerRadius>
 
     <!-- ========== 通知 ========== -->
+    <!-- 只固定宽度；高度由窗口按文本长短自适应（短文本一行，长文本按 MaxLines 封顶） -->
     <x:Double x:Key="NotificationWidth">420</x:Double>
-    <x:Double x:Key="NotificationHeight">84</x:Double>
-    <x:Double x:Key="NotificationMessageMaxHeight">56</x:Double>
     <CornerRadius x:Key="NotificationIconCornerRadius">12</CornerRadius>
 
 </ResourceDictionary>

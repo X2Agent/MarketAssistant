@@ -53,6 +53,9 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
                     ? new UserSetting()
                     : ParseJson(legacyJson) ?? new UserSetting();
 
+                if (legacyJson is not null && IsLegacySettingsWithoutOnboardingState(legacyJson))
+                    _currentSetting.OnboardingCompleted = true;
+
                 var migratedLegacySecrets = LoadSecrets(_currentSetting, legacyJson);
                 if (migratedLegacySecrets)
                     SaveSettings();
@@ -117,6 +120,13 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
         }
     }
 
+    private static bool IsLegacySettingsWithoutOnboardingState(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Object
+            && !document.RootElement.TryGetProperty(nameof(UserSetting.OnboardingCompleted), out _);
+    }
+
     private bool LoadSecrets(UserSetting setting, string? legacyJson)
     {
         LegacyUserSecrets? legacySecrets = null;
@@ -130,6 +140,10 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
         if (_secretStore.Read<UserSecrets>() is { } storedSecrets)
         {
             storedSecrets.ApplyTo(setting);
+            if (string.IsNullOrWhiteSpace(setting.BinanceFuturesTestnetApiKey))
+                setting.BinanceFuturesTestnetApiKey = legacySecrets?.BinanceFuturesTestnetApiKey ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(setting.BinanceFuturesTestnetSecretKey))
+                setting.BinanceFuturesTestnetSecretKey = legacySecrets?.BinanceFuturesTestnetSecretKey ?? string.Empty;
             if (containsLegacySecrets)
                 _logger.LogInformation("检测到普通设置文件仍含旧版明文 Secret，正在净化文件");
             return containsLegacySecrets;
@@ -156,7 +170,9 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
         string BinanceSecretKey,
         string WebSearchApiKey,
         string FeishuWebhookUrl,
-        string FeishuWebhookSecret)
+        string FeishuWebhookSecret,
+        string BinanceFuturesTestnetApiKey = "",
+        string BinanceFuturesTestnetSecretKey = "")
     {
         public static UserSecrets From(UserSetting setting) => new(
             new Dictionary<string, string>(setting.ProviderApiKeys, StringComparer.Ordinal),
@@ -167,7 +183,9 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
             setting.BinanceSecretKey,
             setting.WebSearchApiKey,
             setting.FeishuWebhookUrl,
-            setting.FeishuWebhookSecret);
+            setting.FeishuWebhookSecret,
+            setting.BinanceFuturesTestnetApiKey,
+            setting.BinanceFuturesTestnetSecretKey);
 
         public void ApplyTo(UserSetting setting)
         {
@@ -180,6 +198,8 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
             setting.WebSearchApiKey = WebSearchApiKey;
             setting.FeishuWebhookUrl = FeishuWebhookUrl;
             setting.FeishuWebhookSecret = FeishuWebhookSecret;
+            setting.BinanceFuturesTestnetApiKey = BinanceFuturesTestnetApiKey;
+            setting.BinanceFuturesTestnetSecretKey = BinanceFuturesTestnetSecretKey;
         }
     }
 
@@ -191,6 +211,8 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
         public string? CoinGeckoApiKey { get; set; }
         public string? BinanceApiKey { get; set; }
         public string? BinanceSecretKey { get; set; }
+        public string? BinanceFuturesTestnetApiKey { get; set; }
+        public string? BinanceFuturesTestnetSecretKey { get; set; }
         public string? WebSearchApiKey { get; set; }
 
         public bool HasAnyValue() =>
@@ -200,6 +222,8 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
             !string.IsNullOrWhiteSpace(CoinGeckoApiKey) ||
             !string.IsNullOrWhiteSpace(BinanceApiKey) ||
             !string.IsNullOrWhiteSpace(BinanceSecretKey) ||
+            !string.IsNullOrWhiteSpace(BinanceFuturesTestnetApiKey) ||
+            !string.IsNullOrWhiteSpace(BinanceFuturesTestnetSecretKey) ||
             !string.IsNullOrWhiteSpace(WebSearchApiKey);
 
         public void ApplyTo(UserSetting setting)
@@ -212,6 +236,8 @@ public class UserSettingService : JsonFileConfigStore<UserSetting>, IUserSetting
             setting.CoinGeckoApiKey = CoinGeckoApiKey ?? string.Empty;
             setting.BinanceApiKey = BinanceApiKey ?? string.Empty;
             setting.BinanceSecretKey = BinanceSecretKey ?? string.Empty;
+            setting.BinanceFuturesTestnetApiKey = BinanceFuturesTestnetApiKey ?? string.Empty;
+            setting.BinanceFuturesTestnetSecretKey = BinanceFuturesTestnetSecretKey ?? string.Empty;
             setting.WebSearchApiKey = WebSearchApiKey ?? string.Empty;
         }
     }

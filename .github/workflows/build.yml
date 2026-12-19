@@ -5,6 +5,7 @@ on:
     branches: [main, develop, 'feat/**', 'fix/**', 'refactor/**']
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
 
 env:
   DOTNET_VERSION: "10.0.x"
@@ -29,12 +30,18 @@ jobs:
       # AGENTS.md 约定代码格式须与 dotnet format 一致，但此前 CI 从未校验，
       # 导致格式问题只能靠本地自觉。此步骤把它变成硬门禁。
       - name: Verify formatting
-        run: dotnet format MarketAssistant.slnx --verify-no-changes --verbosity minimal
+        run: dotnet format MarketAssistant.slnx --verify-no-changes --no-restore --verbosity minimal
 
       # Directory.Build.props 已开启 TreatWarningsAsErrors：
       # Release 构建出现任何警告即失败，防止警告静默累积。
       - name: Build (warnings as errors)
         run: dotnet build MarketAssistant.slnx -c Release --no-restore -warnaserror
+
+      - name: Build Debug test project
+        run: dotnet build tests/TestMarketAssistant.csproj -c Debug --no-restore
+
+      - name: Run unit tests
+        uses: ./.github/actions/unit-tests
 
   build-windows:
     name: Build Windows

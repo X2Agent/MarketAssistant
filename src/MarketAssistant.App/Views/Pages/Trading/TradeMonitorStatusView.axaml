@@ -1,0 +1,268 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:converts="using:MarketAssistant.Converters"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="140"
+             x:Class="MarketAssistant.Views.Pages.Trading.TradeMonitorStatusView"
+             x:DataType="vm:TradeMonitorViewModel">
+
+    <!-- 策略运行页的固定状态条：由交易台放在分段条之上，不随分段内容滚动。
+         运行状态、紧急停止、全部平仓，以及总资产 / 今日盈亏 / 风控限额占用，在三个分段里都一眼可达——
+         紧急动作不能随内容滚出视口。三条横幅（加载失败 / 紧急停止 / 数据陈旧）有事才占位，同样固定在条上方。
+         命令、确认框与危险文案全部沿用原监控页，只改了位置与排布；本视图不自带 ScrollViewer。 -->
+
+    <UserControl.Resources>
+        <converts:PriceChangeColorConverter x:Key="PnlColorConverter"/>
+        <!-- 风控占用进度条宽度：今日亏损与总仓位两条同宽；Fluent 的 ProgressBar 自带 MinWidth，所以两处都要显式设 -->
+        <x:Double x:Key="RiskGaugeWidth">96</x:Double>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <!-- 风控指标达到限额 80% 起变色（阈值由 ViewModel 的 IsDailyLossHigh / IsPositionHigh 给出）：
+             进度条用警告色，数值字用配对的面板字色（直接用警告色压白底只有 2.8:1） -->
+        <Style Selector="ProgressBar.near-limit">
+            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.near-limit">
+            <Setter Property="Foreground" Value="{DynamicResource WarningPanelTextBrush}"/>
+        </Style>
+
+        <!-- 状态条的两种排布。默认并排：指标在左、控件组在右，各占两行高度、垂直居中。
+             位置写在样式里而不是元素上：元素上的本地值会盖掉下面容器查询里的样式 -->
+        <Style Selector="StackPanel.strip-metrics">
+            <Setter Property="Grid.Column" Value="0"/>
+            <Setter Property="Grid.RowSpan" Value="2"/>
+        </Style>
+        <Style Selector="StackPanel.strip-actions">
+            <Setter Property="Grid.Column" Value="1"/>
+            <Setter Property="Grid.RowSpan" Value="2"/>
+        </Style>
+
+        <!-- 状态条自身宽度不足 800 时（窄窗，或导航轨未收起的 1024 附近），控件组整体换到指标下一行靠左：
+             否则它占去 350 多像素，左侧指标被挤成一列一项，甚至被压住 -->
+        <ContainerQuery Name="StatusStrip" Query="max-width:800">
+            <Style Selector="StackPanel.strip-metrics">
+                <Setter Property="Grid.ColumnSpan" Value="2"/>
+                <Setter Property="Grid.RowSpan" Value="1"/>
+            </Style>
+            <Style Selector="StackPanel.strip-actions">
+                <Setter Property="Grid.Column" Value="0"/>
+                <Setter Property="Grid.ColumnSpan" Value="2"/>
+                <Setter Property="Grid.Row" Value="1"/>
+                <Setter Property="Grid.RowSpan" Value="1"/>
+                <Setter Property="HorizontalAlignment" Value="Left"/>
+                <Setter Property="Margin" Value="{StaticResource TopMargin}"/>
+            </Style>
+        </ContainerQuery>
+    </UserControl.Styles>
+
+    <Grid>
+        <!-- ===== 首屏骨架：按真实结构克隆（左：资金与风控两行，右：启停与紧急动作） ===== -->
+        <controls:SkeletonCard Variant="Row" IsVisible="{Binding IsInitialLoading}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SectionSpacing}">
+                <StackPanel Grid.Column="0" Spacing="{StaticResource SmallSpacing}" VerticalAlignment="Center">
+                    <controls:SkeletonLines Row="Title" LineWidths="320"/>
+                    <controls:SkeletonLines Row="Caption" LineWidths="420"/>
+                </StackPanel>
+                <controls:SkeletonLines Grid.Column="1" Row="Body" LineWidths="300" VerticalAlignment="Center"/>
+            </Grid>
+        </controls:SkeletonCard>
+
+        <!-- ===== 主内容层 ===== -->
+        <StackPanel Spacing="{StaticResource SmallSpacing}"
+                    IsVisible="{Binding !IsInitialLoading}">
+
+            <!-- ===== 加载失败条：就地提示并给重试入口。
+                 本页是风控仪表盘，失败时不能用居中浮层盖住内容：
+                 紧急停止 / 全部平仓必须始终可达；空态由各分区自行提示 ===== -->
+            <controls:StatusBanner Severity="Danger"
+                                   Message="{Binding ErrorMessage}"
+                                   IsVisible="{Binding HasError}">
+                <Button Content="重新加载"
+                        Classes="btn-secondary btn-sm"
+                        Command="{Binding RetryCommand}"/>
+            </controls:StatusBanner>
+
+            <!-- ===== 紧急停止横幅 ===== -->
+            <!-- 语义面板令牌对（浅底 + 深字）与 StatusBanner 的 Danger 同源，对比度经 contrast-audit 校验；
+                 这里内容是「标题 + 原因与后果 + 操作」，StatusBanner 的单行消息装不下，所以保留自有结构。
+                 固定在条上方，所以原因与后果合并成一段，尽量少占高度 -->
+            <Border Background="{DynamicResource DangerPanelBackgroundBrush}"
+                    BorderThickness="{StaticResource NoBorderThickness}"
+                    CornerRadius="{StaticResource CardCornerRadius}"
+                    Padding="{StaticResource DefaultCardPadding}"
+                    IsVisible="{Binding IsTradingHalted}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Text="交易已紧急停止"
+                                   FontSize="{StaticResource BodySmFontSize}"
+                                   FontWeight="{DynamicResource WeightTitle}"
+                                   Foreground="{DynamicResource DangerPanelTextBrush}"/>
+                        <TextBlock Classes="caption" TextWrapping="Wrap">
+                            <Run Text="原因："/><Run Text="{Binding HaltReasonText}"/><Run Text="。全部策略已暂停、新订单会被拒绝；策略需逐个重新启用后才会恢复自动交易。"/>
+                        </TextBlock>
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Content="解除紧急停止"
+                            Classes="btn-secondary"
+                            Command="{Binding ResumeTradingCommand}"
+                            VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- ===== 数据陈旧提示：交易所账户 / 持仓 / 挂单本轮刷新失败 =====
+                 失败时页面保留上一轮数据，而总资产、风控指标、持仓、挂单全都依赖它，
+                 所以放在状态条上方而不是藏在某一张卡里；交易环境由页签栏的标签表达 -->
+            <controls:StatusBanner Severity="Warning"
+                                   Message="交易所数据本轮刷新失败（API 未配置或网络异常）：总资产、风控指标、持仓与挂单均为上一次成功刷新的结果"
+                                   IsVisible="{Binding IsExchangeDataStale}">
+                <Button Content="重新加载"
+                        Classes="btn-secondary btn-sm"
+                        Command="{Binding RefreshCommand}"/>
+            </controls:StatusBanner>
+
+            <!-- ===== 状态条：左侧三行（资金 / 风控占用 / 次数与敞口），右侧运行状态与紧急动作 ===== -->
+            <Border Container.Name="StatusStrip"
+                    Container.Sizing="Width"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderThickness="{StaticResource NoBorderThickness}"
+                    CornerRadius="{StaticResource CardCornerRadius}"
+                    Padding="{StaticResource DefaultCardPadding}">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="{StaticResource SectionSpacing}">
+
+                    <StackPanel Classes="strip-metrics"
+                                Spacing="{StaticResource SmallSpacing}"
+                                VerticalAlignment="Center">
+
+                        <!-- 第一行：资金。标签与数字同一行，窄窗放不下时整项折行 -->
+                        <WrapPanel ItemSpacing="{StaticResource SectionSpacing}"
+                                   LineSpacing="{StaticResource TinySpacing}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="总资产 (USDT)" Classes="caption" VerticalAlignment="Center"/>
+                                <TextBlock Classes="num-lg" VerticalAlignment="Center"
+                                           Text="{Binding TotalValueUSDT, StringFormat={}{0:F2}}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="今日盈亏" Classes="caption" VerticalAlignment="Center"/>
+                                <TextBlock Classes="num-lg" VerticalAlignment="Center"
+                                           Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
+                                           Text="{Binding TodayStats.TotalPnl, StringFormat={}{0:+0.00;-0.00;0.00}}"/>
+                                <TextBlock Classes="num-sm" VerticalAlignment="Bottom"
+                                           Foreground="{Binding TodayStats.TotalPnl, Converter={StaticResource PnlColorConverter}}"
+                                           Text="{Binding TodayPnlPercent, StringFormat={}{0:+0.00;-0.00;0.00}%}"/>
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <!-- 第二行：风控限额占用，两条带进度条的指标 -->
+                        <WrapPanel ItemSpacing="{StaticResource SectionSpacing}"
+                                   LineSpacing="{StaticResource TinySpacing}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="今日亏损" Classes="caption" VerticalAlignment="Center"/>
+                                <ProgressBar Width="{StaticResource RiskGaugeWidth}"
+                                             MinWidth="0"
+                                             Height="{StaticResource ProgressBarHeight}"
+                                             VerticalAlignment="Center"
+                                             Minimum="0"
+                                             Maximum="{Binding RiskConfig.MaxDailyLossPercent}"
+                                             Value="{Binding DailyLossPercent}"
+                                             Classes.near-limit="{Binding IsDailyLossHigh}"/>
+                                <TextBlock Classes="num-sm" VerticalAlignment="Center"
+                                           Classes.near-limit="{Binding IsDailyLossHigh}">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0:F1}% / {1:F0}%">
+                                            <Binding Path="DailyLossPercent"/>
+                                            <Binding Path="RiskConfig.MaxDailyLossPercent"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="总仓位" Classes="caption" VerticalAlignment="Center"/>
+                                <ProgressBar Width="{StaticResource RiskGaugeWidth}"
+                                             MinWidth="0"
+                                             Height="{StaticResource ProgressBarHeight}"
+                                             VerticalAlignment="Center"
+                                             Minimum="0"
+                                             Maximum="{Binding RiskConfig.MaxTotalPositionPercent}"
+                                             Value="{Binding TotalPositionPercent}"
+                                             Classes.near-limit="{Binding IsPositionHigh}"/>
+                                <TextBlock Classes="num-sm" VerticalAlignment="Center"
+                                           Classes.near-limit="{Binding IsPositionHigh}">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0:F1}% / {1:F0}%">
+                                            <Binding Path="TotalPositionPercent"/>
+                                            <Binding Path="RiskConfig.MaxTotalPositionPercent"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <!-- 第三行：次数与敞口，只有数值。名义敞口与强平风险只在合约环境出现；
+                             强平风险有接近 / 紧急级时才出现，详情在「持仓与挂单」分段 -->
+                        <WrapPanel ItemSpacing="{StaticResource SectionSpacing}"
+                                   LineSpacing="{StaticResource TinySpacing}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="剩余交易" Classes="caption" VerticalAlignment="Center"/>
+                                <TextBlock Classes="num-sm" VerticalAlignment="Center">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0} / {1} 次">
+                                            <Binding Path="RemainingDailyTrades"/>
+                                            <Binding Path="RiskConfig.MaxDailyTrades"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                                        IsVisible="{Binding IsFuturesMode}">
+                                <TextBlock Text="名义敞口" Classes="caption" VerticalAlignment="Center"/>
+                                <TextBlock Classes="num-sm" VerticalAlignment="Center">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0:F0}% / {1:F0}%">
+                                            <Binding Path="FuturesNotionalPercent"/>
+                                            <Binding Path="RiskConfig.MaxFuturesNotionalPercent"/>
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </StackPanel>
+
+                            <controls:StatusTag Text="{Binding LiquidationRisks.Count, StringFormat='强平风险 {0}'}"
+                                                Classes="warning"
+                                                Classes.danger="{Binding HasCriticalLiquidationRisk}"
+                                                IsVisible="{Binding HasLiquidationRisks}"/>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- 右：运行状态（只读，启停在策略分段里按条进行），两条紧急路径：停止（不平仓）/ 停止并平仓（危险方向，二次确认）。
+                         紧急停止后「紧急停止」由上方横幅里的「解除紧急停止」取代；「全部平仓」始终可达——
+                         停机后风控拒绝一切新订单，离场只剩这一条专用通道 -->
+                    <StackPanel Classes="strip-actions"
+                                Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}"
+                                VerticalAlignment="Center">
+                        <!-- 运行状态：运行中 = success，未运行 = 中性 -->
+                        <controls:StatusTag Text="{Binding MonitorStatusText}"
+                                            Classes.success="{Binding IsMonitorRunning}"/>
+                        <Button Classes="btn-secondary"
+                                Content="紧急停止"
+                                Command="{Binding StopStrategiesCommand}"
+                                IsVisible="{Binding !IsTradingHalted}"
+                                ToolTip.Tip="停止全部策略并撤销本应用条件单与限价挂单（不平仓）"/>
+                        <Button Classes="btn-danger"
+                                Content="全部平仓"
+                                Command="{Binding StopAndCloseAllCommand}"
+                                ToolTip.Tip="紧急停止并市价平掉全部持仓，存在滑点风险"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+
+        <!-- 交易确认（Human-in-the-Loop）已上移至应用级 TradeConfirmationService：全局对话框弹出，
+             不再依赖本页存活，此处不再渲染页内模态确认层 -->
+    </Grid>
+</UserControl>

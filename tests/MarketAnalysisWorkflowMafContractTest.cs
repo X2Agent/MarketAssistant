@@ -12,6 +12,7 @@ using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using TestMarketAssistant.Application;
 
 namespace TestMarketAssistant;
 
@@ -164,6 +165,7 @@ public sealed partial class MarketAnalysisWorkflowMafContractTest
             new AnalysisReportCache(marketContext),
             marketContext,
             new InMemoryArtifactStore(),
+            ChainTokenFixtures.CreateMarketService(),
             NullLogger<MarketAnalysisWorkflow>.Instance);
 
         // 进度事件由 Executor 线程与事件循环并发发布，收集端自行保证线程安全

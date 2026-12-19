@@ -1,12 +1,18 @@
 using MarketAssistant.Applications.Assets.Models;
 using MarketAssistant.Applications.Briefing;
 using MarketAssistant.Applications.Favorites;
+using MarketAssistant.Applications.Market;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Applications.Telegrams;
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Services;
+using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Settings;
+using MarketAssistant.Services.Trading;
+using MarketAssistant.Trading.Abstractions;
+using MarketAssistant.Trading.Models;
 using MarketAssistant.ViewModels;
 using MarketAssistant.ViewModels.Home;
 using Microsoft.Extensions.AI;
@@ -74,6 +80,70 @@ public sealed class ServiceRegistrationTest
     {
         using var provider = BuildAppContainer();
         Assert.IsNotNull(provider);
+    }
+
+    /// <summary>
+    /// 永续场所的注册表与 <see cref="DerivativesVenues.All"/> 必须一致：战绩评估据后者判断场所是否仍受支持，
+    /// 新增场所只注册来源、忘记加进名单，会让它的机会被误判为“场所已下线”。
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void VenueDerivativesSources_ShouldMatchSupportedVenueList()
+    {
+        using var provider = BuildAppContainer();
+
+        var venues = provider.GetServices<IVenueDerivativesSource>().Select(source => source.Venue).ToList();
+
+        Assert.AreSequenceEqual(DerivativesVenues.All.ToList(), venues);
+    }
+
+    /// <summary>
+    /// 每个交易场所都必须映射到一个已注册的行情源：风控的资金费护栏按订单所在场所取行情，
+    /// 新增交易场所却漏登记映射时，要在这里失败，而不是到第一笔订单才抛错或读到别的场所的数据。
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void EveryTradingVenue_ShouldMapToARegisteredVenueSource()
+    {
+        using var provider = BuildAppContainer();
+        var registered = provider.GetServices<IVenueDerivativesSource>().Select(source => source.Venue).ToList();
+
+        foreach (var venue in Enum.GetValues<TradingVenue>())
+            CollectionAssert.Contains(registered, DerivativesVenues.Of(venue), $"{venue} 没有对应的行情源");
+    }
+
+    /// <summary>
+    /// 每个支持的交易环境都必须由所属场所的工厂造出自己的价格源，且价格源的环境与请求一致：
+    /// 运行时创建监控时按环境向工厂要价格源，新增场所漏接行情或接错环境，要在这里失败，而不是等该环境启动才发现策略收不到价格。
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void EverySupportedTradingEnvironment_ShouldHaveItsOwnPriceFeed()
+    {
+        using var provider = BuildAppContainer();
+        var clients = provider.GetRequiredService<IReadOnlyDictionary<TradingEnvironment, IExchangeClient>>();
+        var runtimes = provider.GetRequiredService<TradingRuntimes>();
+        var factories = provider.GetServices<IExchangeClientFactory>().ToDictionary(factory => factory.Venue);
+
+        CollectionAssert.AreEquivalent(clients.Keys.ToList(), runtimes.SupportedEnvironments.ToList(), "运行时支持的环境必须与注册的交易客户端一致");
+        var feeds = runtimes.SupportedEnvironments
+            .Select(environment => (Environment: environment, Feed: factories[environment.Venue].CreatePriceFeed(environment.Mode)))
+            .ToList();
+        foreach (var (environment, feed) in feeds)
+            Assert.AreEqual(environment, feed.Environment, "价格源必须属于它被请求的环境");
+        Assert.HasCount(feeds.Count, feeds.Select(item => item.Feed).Distinct().ToList(), "每个环境各自一个价格源实例");
+    }
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void PredictionTools_ShouldResolveFromFullApplicationContainer()
+    {
+        using var provider = BuildAppContainer();
+
+        var capability = provider.GetRequiredKeyedService<IMarketCapability>(MarketType.Prediction);
+        var tools = provider.GetRequiredKeyedService<IPredictionDataTools>(MarketType.Prediction);
+
+        Assert.IsTrue(capability.SupportsAIAnalysis);
+        Assert.HasCount(5, tools.GetFunctions().ToList());
     }
 
     [TestMethod]

@@ -3,9 +3,11 @@ using MarketAssistant.Applications.AlertCenter;
 using MarketAssistant.Applications.AlertCenter.Channels;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Notification;
 using MarketAssistant.Services.Settings;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace TestMarketAssistant.Application;
@@ -55,15 +57,16 @@ public sealed class AlertChannelDispatchTest
         }
     }
 
-    private static AlertEvent CreateAlert(AlertLevel level, string title = "测试告警") => new()
-    {
-        MarketType = MarketType.Crypto,
-        Symbol = TestSymbol,
-        Level = level,
-        Source = AlertSource.Risk,
-        Title = title,
-        Content = "内容"
-    };
+    private static AlertEvent CreateAlert(
+        AlertLevel level, string title = "测试告警", MarketType marketType = MarketType.Crypto) => new()
+        {
+            MarketType = marketType,
+            Symbol = TestSymbol,
+            Level = level,
+            Source = AlertSource.Risk,
+            Title = title,
+            Content = "内容"
+        };
 
     [TestMethod]
     [TestCategory("Unit")]
@@ -101,6 +104,20 @@ public sealed class AlertChannelDispatchTest
 
     [TestMethod]
     [TestCategory("Unit")]
+    public async Task OtherMarketAlert_ShouldReachChannelOnlyWhenCritical()
+    {
+        var channel = new RecordingChannel();
+        var service = CreateService(channel);
+
+        await service.RaiseAlertAsync(CreateAlert(AlertLevel.Warning, "A股警告", MarketType.AShare));
+        Assert.IsEmpty(channel.Received, "非当前市场的非 Critical 告警不应推送到通道");
+
+        await service.RaiseAlertAsync(CreateAlert(AlertLevel.Critical, "A股紧急", MarketType.AShare));
+        Assert.HasCount(1, channel.Received, "Critical 必须跨市场穿透");
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
     public async Task ChannelFailure_ShouldNotBreakAlertPipeline()
     {
         var healthy = new RecordingChannel();
@@ -130,11 +147,16 @@ public sealed class AlertChannelDispatchTest
         IReadOnlyList<IAlertChannel>? channels = null)
     {
         var notification = new StubNotificationService();
-        var userSettings = new StubUserSettingService(settings ?? new UserSetting { Notification = true });
+        var effectiveSettings = settings ?? new UserSetting { Notification = true };
+        effectiveSettings.CurrentMarketType = MarketType.Crypto;
+        var userSettings = new StubUserSettingService(effectiveSettings);
+        var marketContext = new MarketContext(
+            userSettings, new ServiceCollection().BuildServiceProvider());
 
         return new AlertCenterService(
             notification,
             userSettings,
+            marketContext,
             new AlertGate(),
             channels ?? [channel],
             NullLogger<AlertCenterService>.Instance,

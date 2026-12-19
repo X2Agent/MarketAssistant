@@ -2,7 +2,6 @@ using MarketAssistant.Applications.Charts;
 using MarketAssistant.Applications.Charts.Models;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Infrastructure.Core;
-using MarketAssistant.Services;
 using MarketAssistant.DataProviders;
 using MarketAssistant.DataProviders.AShare;
 using MarketAssistant.Services.Settings;
@@ -40,6 +39,7 @@ public class KLineServiceTest
         services.AddSingleton(mockUserSettingService.Object);
         services.AddHttpClient();
         services.AddTestMarketDataHttpClients();
+        services.AddTestChainTokenMarket();
         services.AddSingleton<BinanceMarketDataService>();
         services.AddLogging();
 

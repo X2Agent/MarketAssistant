@@ -3,12 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.PriceAlert;
-using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Settings;
 using MarketAssistant.ViewModels;
 using MarketAssistant.Views.Windows;
-using Microsoft.Extensions.Logging;
 using Serilog;
 
 namespace MarketAssistant;
@@ -37,9 +36,9 @@ public partial class App : Application
         ImeCommitGuard.Install();
 
         // 后台服务延迟到后台线程激活：这批显式 resolve 只为让 DI 构造单例并完成事件订阅/启动后台循环，
-        // 其中交易确认链（TradeConfirmationService → RoutingExchangeClient 全模式客户端
+        // 其中交易确认链与各环境交易运行时（TradeConfirmationService → TradingRuntimes → 各环境客户端
         // → TradingCredentialStore 的 PBKDF2 解密）在 UI 线程上耗时可达百毫秒级，放在首帧前会拖慢窗口显示。
-        // 首帧后数百毫秒的延迟不影响任何功能：MarketMonitor 需用户在交易页显式开启、
+        // 首帧后数百毫秒的延迟不影响任何功能：MarketMonitor 只在用户于交易台启用 / 创建策略时才启动（应用启动不自动恢复）、
         // PendingOrderTimeoutService 首扫在 15s 后、指标告警评估器首评在 30s 后。
         _ = Task.Run(ActivateBackgroundServicesAsync);
 
@@ -59,6 +58,8 @@ public partial class App : Application
                 DataContext = mainWindowViewModel,
             };
             desktop.MainWindow = _mainWindow;
+            _mainWindow.Opened += OnMainWindowOpened;
+            WeakReferenceMessenger.Default.Register<ReopenMainTourMessage>(this, (_, _) => StartMainTour(force: true));
 
             // 配置关闭行为：最小化到托盘而不是退出
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -69,8 +70,26 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    private void OnMainWindowOpened(object? sender, EventArgs e)
+    {
+        if (_mainWindow is null)
+            return;
+
+        _mainWindow.Opened -= OnMainWindowOpened;
+        StartMainTour(force: false);
+    }
+
+    private void StartMainTour(bool force)
+    {
+        if (_mainWindow is null || ServiceProvider is null)
+            return;
+
+        var progressStore = ServiceProvider.GetRequiredService<MainTourProgressStore>();
+        MainWindowTour.Start(_mainWindow, progressStore, force);
+    }
+
     /// <summary>
-    /// 激活需显式 resolve 的后台服务单例（价格预警、告警中心、交易确认、指标告警、评级告警、限价单超时管理）。
+    /// 激活需显式 resolve 的后台服务单例（价格预警、告警中心、交易确认、指标告警、评级告警、各环境交易运行时）。
     /// 在后台线程执行以脱离首帧关键路径；整块捕获避免与应用退出清理竞态（ServiceProvider 已释放/置空）时
     /// 异常无人观察，经由 UnobservedTaskException 在未来某次 GC 时才弹出。
     /// </summary>
@@ -92,9 +111,17 @@ public partial class App : Application
                 serviceProvider.GetRequiredService<MarketAssistant.Applications.AlertCenter.IAlertCenterService>());
 
             // 激活 HITL 交易确认服务：DI 单例是惰性创建的，仅注册不会实例化，
-            // 必须显式解析一次让构造函数完成对 TradeExecutor.ConfirmationRequested 的订阅，
+            // 必须显式解析一次让构造函数完成对 TradingRuntimes.ConfirmationRequested 的订阅，
             // 否则自动交易的超阈值订单会因无订阅者被静默拒绝
             serviceProvider.GetRequiredService<MarketAssistant.Services.Trading.TradeConfirmationService>();
+
+            // 激活对冲开仓确认服务：构造时订阅 HedgeGroupService.ConfirmationRequested，
+            // 没有订阅者时 OpenAsync 会按 fail-closed 拒绝所有对冲开仓
+            serviceProvider.GetRequiredService<MarketAssistant.Services.Trading.HedgeConfirmationService>();
+
+            // 激活对冲持有监控：启动周期循环（收敛中断的中间态、对账、资金费记账、建议退出）；
+            // 没有对冲组时每轮只读一次库，不发任何交易所请求
+            serviceProvider.GetRequiredService<MarketAssistant.Services.Trading.Hedge.HedgeMonitor>();
 
             // 激活指标类告警评估器：同样依赖显式解析启动周期评估循环
             serviceProvider.GetRequiredService<MarketAssistant.Applications.PriceAlert.IndicatorAlertEvaluator>();
@@ -102,8 +129,19 @@ public partial class App : Application
             // 激活 AI 评级变化告警：订阅报告归档事件（ReportSaved）
             serviceProvider.GetRequiredService<MarketAssistant.Applications.Analysis.AnalysisRatingAlertService>();
 
-            // 激活策略限价单超时管理：周期扫描超时未成交的限价单并撤单
-            serviceProvider.GetRequiredService<MarketAssistant.Services.Trading.PendingOrderTimeoutService>();
+            // 激活套利雷达：启动周期扫描循环；雷达默认关闭，未开启时循环只读设置、不发请求
+            serviceProvider.GetRequiredService<MarketAssistant.Applications.Arbitrage.ArbitrageRadarService>();
+
+            // 激活全部已配置环境的交易运行时：每个运行时里的限价单超时管理在构造时启动，周期扫描超时未成交的限价单并撤单；
+            // 不在启动时创建，就要等用户打开策略运行页才会开始管理该环境的在途订单
+            serviceProvider.GetRequiredService<MarketAssistant.Services.Trading.TradingRuntimes>().GetConfiguredRuntimes();
+
+            // 清理超过保留期的分析师产物；放在最后，清理失败也不会影响上面的服务激活
+            var prunedRuns = serviceProvider
+                .GetRequiredService<MarketAssistant.Services.Agents.MarketAnalysis.Artifacts.FileAnalystArtifactStore>()
+                .PruneExpired();
+            if (prunedRuns > 0)
+                Log.Information("已清理 {Count} 个超过保留期的分析师产物目录", prunedRuns);
         }
         catch (Exception ex)
         {

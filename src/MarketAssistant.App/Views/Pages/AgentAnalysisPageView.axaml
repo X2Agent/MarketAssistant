@@ -5,6 +5,7 @@
              xmlns:vm="using:MarketAssistant.ViewModels"
              xmlns:views="using:MarketAssistant.Views.Components"
              xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:pages="using:MarketAssistant.Views.Pages"
              xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
              x:Class="MarketAssistant.Views.Pages.AgentAnalysisPageView"
@@ -32,24 +33,48 @@
             <Grid ClipToBounds="True">
                 <!-- 报告内容区域（仅在成功产出报告后展示） -->
                 <Grid IsVisible="{Binding HasActiveReport}">
-                    <!-- 智能分析报告区域 -->
-                    <ContentControl Content="{Binding AnalysisReportViewModel}">
-                        <ContentControl.ContentTemplate>
-                            <DataTemplate x:DataType="vm:AnalysisReportViewModel">
-                                <views:AnalysisReportView DataContext="{Binding}"/>
-                            </DataTemplate>
-                        </ContentControl.ContentTemplate>
-                    </ContentControl>
+                    <Grid RowDefinitions="Auto,*">
+                        <Border Grid.Row="0" Padding="{StaticResource SmallCardPadding}"
+                                Background="{DynamicResource CardBackgroundBrush}">
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                                        <TextBlock Classes="body-sm" Text="{Binding TrackingStateText}"
+                                                   IsVisible="{Binding HasTrackedOpinion}"/>
+                                        <controls:StatusBanner Severity="Warning" Message="{Binding OpinionError}"
+                                                               IsVisible="{Binding OpinionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Classes="btn-secondary" Content="历史观点"
+                                            Command="{Binding ToggleOpinionHistoryCommand}"/>
+                                </Grid>
+                                <WrapPanel>
+                                    <Button Classes="btn-primary" Content="追踪此观点" IsVisible="{Binding CanTrackOpinion}"
+                                            Command="{Binding TrackOpinionCommand}"/>
+                                    <Button Classes="btn-secondary" Content="{Binding TrackingActionText}"
+                                            IsVisible="{Binding HasTrackedOpinion}" Command="{Binding ToggleOpinionPauseCommand}"/>
+                                    <Button Classes="btn-secondary" Content="删除追踪" IsVisible="{Binding HasTrackedOpinion}"
+                                            Command="{Binding RemoveOpinionCommand}"/>
+                                    <Button Classes="btn-secondary" Content="逐信号复盘" IsEnabled="{Binding HasArchivedReport}" Command="{Binding OpenSignalReviewCommand}"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <ContentControl Grid.Row="1" Content="{Binding AnalysisReportViewModel}">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate x:DataType="vm:AnalysisReportViewModel">
+                                    <views:AnalysisReportView DataContext="{Binding}"/>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                    </Grid>
 
-                    <!-- 水印控件 -->
-                    <controls:WatermarkView 
-                        Text="数据来源网络，仅供参考。投资有风险，入市需谨慎！" 
-                        OpacityValue="0.15" 
-                        Angle="-30" 
-                        FontSize="{StaticResource DisplayFontSize}" 
-                        HorizontalRepeatCount="2" 
-                        VerticalRepeatCount="4" 
-                        ZIndex="999" 
+                    <controls:WatermarkView
+                        Text="数据来源网络，仅供参考。投资有风险，入市需谨慎！"
+                        OpacityValue="0.15"
+                        Angle="-30"
+                        FontSize="{StaticResource DisplayFontSize}"
+                        HorizontalRepeatCount="2"
+                        VerticalRepeatCount="4"
+                        ZIndex="999"
                         IsHitTestVisible="False"/>
 
                     <!-- 智能助手 FAB（抽屉打开时隐藏，避免叠在遮罩下仍被点击） -->
@@ -83,6 +108,53 @@
                                            ShowLoading="False"
                                            ZIndex="1"/>
             </Grid>
+
+            <pages:OpinionHistoryPageView DataContext="{Binding OpinionHistory}" ZIndex="1003"/>
+
+            <Border Background="{DynamicResource DarkOverlayBrush}"
+                    IsVisible="{Binding IsSignalReviewVisible}" ZIndex="1004"/>
+            <Border IsVisible="{Binding IsSignalReviewVisible}"
+                    Margin="{StaticResource PagePadding}"
+                    Padding="{StaticResource DefaultCardPadding}"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BoxShadow="{StaticResource ShadowOverlay}" ZIndex="1005">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="{StaticResource SmallSpacing}">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="card-title" Text="逐信号复盘"/>
+                        <Button Grid.Column="1" Classes="btn-secondary" Content="关闭"
+                                Command="{Binding CloseSignalReviewCommand}"/>
+                    </Grid>
+                    <Expander Grid.Row="1" Classes="inline" Header="模拟费用、退出与 BTC 基准说明" HorizontalAlignment="Stretch">
+                        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding ReviewMethodText}"/>
+                    </Expander>
+                    <TextBlock Grid.Row="2" Classes="caption" Text="正在读取信号与行情..." IsVisible="{Binding IsLoadingSignalReview}"/>
+                    <TextBlock Grid.Row="3" Classes="caption" Text="{Binding SignalReviewMessage}" TextWrapping="Wrap"
+                               IsVisible="{Binding SignalReviewMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    <ScrollViewer Grid.Row="4">
+                        <ItemsControl ItemsSource="{Binding SignalReviews}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SignalReviewRow">
+                                    <Border Padding="{StaticResource SmallCardPadding}"
+                                            Margin="{StaticResource TinyVerticalMargin}"
+                                            Background="{DynamicResource SurfaceVariantBrush}"
+                                            CornerRadius="{StaticResource CardCornerRadius}">
+                                        <StackPanel Spacing="{StaticResource TinySpacing}">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Classes="body-sm" Text="{Binding Source}"/>
+                                                <controls:StatusTag Grid.Column="1" Text="{Binding StatusText}" Classes="info"/>
+                                            </Grid>
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding SnapshotText}"/>
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding PricesText}"
+                                                       IsVisible="{Binding PricesText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Explanation}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
 
             <!-- 智能助手抽屉的遮罩：叠在报告之上，点击任意处收起。
                  遮罩只做视觉压低与命中拦截，抽屉本身在其右侧独立浮层。 -->

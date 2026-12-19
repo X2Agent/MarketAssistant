@@ -1,7 +1,5 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using System.Text;
-using MarketAssistant.Services.Settings;
 using MarketAssistant.Services.Trading;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -98,7 +96,7 @@ public sealed class BinanceAuthService(
     {
         get
         {
-            var (apiKey, secretKey) = _credentialStore.GetCredentials(_mode);
+            var (apiKey, secretKey) = _credentialStore.GetCredentials(TradingVenue.Binance, _mode);
             return new BinanceAuthConfig
             {
                 ApiKey = apiKey,
@@ -246,10 +244,10 @@ public sealed class BinanceAuthService(
     private void EnsureConfigured(BinanceAuthConfig config)
     {
         if (string.IsNullOrEmpty(config.ApiKey))
-            throw new InvalidOperationException($"{_keyName} API Key 未配置，请在交易页面的 API 密钥配置中设置");
+            throw new InvalidOperationException($"{_keyName} API Key 未配置，请在交易台「策略运行」页签的「API 密钥设置」中配置");
 
         if (string.IsNullOrEmpty(config.SecretKey))
-            throw new InvalidOperationException($"{_keyName} Secret Key 未配置，请在交易页面的 API 密钥配置中设置");
+            throw new InvalidOperationException($"{_keyName} Secret Key 未配置，请在交易台「策略运行」页签的「API 密钥设置」中配置");
     }
 
     /// <summary>

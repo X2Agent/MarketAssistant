@@ -6,6 +6,7 @@ using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Services.Agents.Analysts;
 using MarketAssistant.Services.Market;
+using MarketAssistant.Services.Mcp;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -100,6 +101,7 @@ public sealed class AnalystAgentFactoryMiddlewareOrderTest : BaseAgentTest
             _serviceProvider.GetRequiredService<AgentSkillsProvider>(),
             _serviceProvider.GetRequiredService<AnalystPromptLoader>(),
             _serviceProvider.GetRequiredService<TokenTrackingMiddleware>(),
+            _serviceProvider.GetRequiredService<McpService>(),
             _serviceProvider.GetRequiredService<ILogger<AnalystAgentFactory>>());
     }
 

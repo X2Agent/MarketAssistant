@@ -90,7 +90,7 @@
                       <TextBlock Text="{Binding Name}" 
                                  FontWeight="{DynamicResource WeightTitle}"
                                  FontSize="{StaticResource BodySmFontSize}"/>
-                      <TextBlock Text="{Binding Code}" 
+                      <TextBlock Text="{Binding DisplayCode}" 
                                  FontSize="{StaticResource CaptionFontSize}"
                                  Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>

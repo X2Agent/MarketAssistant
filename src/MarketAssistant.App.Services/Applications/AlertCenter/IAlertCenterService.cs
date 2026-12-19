@@ -24,17 +24,19 @@ public interface IAlertCenterService
     /// <summary>
     /// 声明某条确认级告警的触发条件已解除（如价格离开告警区间），
     /// 释放该标的的交易联动门，使后续 AI 信号恢复正常决策路径。
+    /// <paramref name="scope"/> 必须与上报该告警时的 <see cref="AlertEvent.Scope"/> 一致，只释放这一个作用域的门。
     /// </summary>
     Task RaiseAlertClearedAsync(
         AlertSource source, MarketType marketType, string symbol, string title,
-        CancellationToken cancellationToken = default);
+        string scope = "", CancellationToken cancellationToken = default);
 
-    /// <summary>最近的历史告警（新→旧）。</summary>
-    Task<IReadOnlyList<AlertEvent>> GetRecentAlertsAsync(int limit = 200, CancellationToken cancellationToken = default);
+    /// <summary>指定市场的最近历史告警（新→旧）。</summary>
+    Task<IReadOnlyList<AlertEvent>> GetRecentAlertsAsync(
+        MarketType marketType, int limit = 200, CancellationToken cancellationToken = default);
 
-    /// <summary>未读告警数量（导航角标用）。</summary>
-    Task<int> GetUnreadCountAsync(CancellationToken cancellationToken = default);
+    /// <summary>指定市场的未读告警数量（导航角标用）。</summary>
+    Task<int> GetUnreadCountAsync(MarketType marketType, CancellationToken cancellationToken = default);
 
-    /// <summary>全部标记已读。</summary>
-    Task MarkAllReadAsync(CancellationToken cancellationToken = default);
+    /// <summary>将指定市场的全部告警标记已读。</summary>
+    Task MarkAllReadAsync(MarketType marketType, CancellationToken cancellationToken = default);
 }

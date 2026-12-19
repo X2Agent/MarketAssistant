@@ -18,12 +18,12 @@ public class ScreenerAssetInfo
     /// <summary>
     /// 当前价格
     /// </summary>
-    public decimal Current { get; set; }
+    public decimal? Current { get; set; }
 
     /// <summary>
     /// 当日涨跌幅(%)
     /// </summary>
-    public decimal Pct { get; set; }
+    public decimal? Pct { get; set; }
 
     /// <summary>
     /// 当日成交额

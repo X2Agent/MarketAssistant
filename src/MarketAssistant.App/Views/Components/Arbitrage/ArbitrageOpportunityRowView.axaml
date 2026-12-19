@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:arbitrage="using:MarketAssistant.Applications.Arbitrage"
+             xmlns:arbitrageViews="using:MarketAssistant.Views.Components.Arbitrage"
+             mc:Ignorable="d" d:DesignWidth="800"
+             x:Class="MarketAssistant.Views.Components.Arbitrage.ArbitrageOpportunityRowView"
+             x:DataType="arbitrage:ArbitrageOpportunity">
+
+    <!-- 只读的机会行（CEX-DEX 价差）：卡片里就是机会正文，没有对冲入口——CEX-DEX 不是对冲，转账期间价差会消失 -->
+    <controls:CardView Margin="{StaticResource SmallBottomMargin}">
+        <arbitrageViews:ArbitrageOpportunityContent/>
+    </controls:CardView>
+</UserControl>

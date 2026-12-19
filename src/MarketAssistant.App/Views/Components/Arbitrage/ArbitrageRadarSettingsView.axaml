@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
+             x:Class="MarketAssistant.Views.Components.Arbitrage.ArbitrageRadarSettingsView"
+             x:DataType="vm:ArbitrageRadarPageViewModel">
+
+    <UserControl.Resources>
+        <!-- 表单内容的最大宽度：每组都是两列输入框，全宽时单个输入框会被拉得过长 -->
+        <x:Double x:Key="RadarSettingsMaxWidth">880</x:Double>
+    </UserControl.Resources>
+
+    <!-- 套利雷达的「估算与告警」分段：费率与告警常开，本金与杠杆是低频假设、折叠在费率卡的高级假设里；
+         候选池上限是纯性能旋钮，不提供设置，扫描固定取 ArbitrageUniverseBuilder.DefaultMaxCandidates。
+         与「机会」分段共用同一个 ArbitrageRadarPageViewModel。
+         设置立即写入用户设置、没有保存按钮（design.md 7.12），下一次扫描生效；
+         设置改过而结果还是旧设置算的时候，顶部给出提示与「立即扫描」。 -->
+    <ScrollViewer>
+        <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                    HorizontalAlignment="Left"
+                    MaxWidth="{StaticResource RadarSettingsMaxWidth}">
+
+            <StackPanel Spacing="{StaticResource TinySpacing}">
+                <TextBlock Classes="card-title" Text="估算与告警"/>
+                <TextBlock Classes="caption"
+                           TextWrapping="Wrap"
+                           Text="粗估输入：修改立即保存，下一次扫描生效。它们只影响本页的估算与告警，不会下单。"/>
+            </StackPanel>
+
+            <controls:StatusBanner Severity="Info"
+                                   IsVisible="{Binding ShowParametersChangedHint}"
+                                   Message="设置已修改，下一次扫描生效。">
+                <Button Classes="btn-secondary btn-sm"
+                        Content="立即扫描"
+                        Command="{Binding ScanNowCommand}"/>
+            </controls:StatusBanner>
+
+            <controls:CardView Header="费率估算">
+                <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="费率默认取 Binance、OKX、Hyperliquid 普通用户档里最高的永续吃单费率与 Binance 现货费率（偏保守），请按你自己的费率档位调整。扣费后净值、保本天数与结论档位都按这里算。"/>
+                    <Grid ColumnDefinitions="*,*"
+                          ColumnSpacing="{StaticResource GridGutter}">
+                        <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="永续吃单费率（bps）" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding PerpTakerFeeBps, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="50"
+                                           Increment="0.5"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="1 bps = 0.01%；按每次开仓或平仓的吃单费率填写"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="现货吃单费率（bps）" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding SpotTakerFeeBps, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="50"
+                                           Increment="0.5"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="期现结构的现货腿与 CEX-DEX 价差的 CEX 一侧使用"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 高级假设：本金与杠杆只换算名义本金与美元盈亏，默认值够用，不必常开占版面 -->
+                    <Expander Classes="inline"
+                              Header="高级假设（计划本金 / 永续杠杆）"
+                              HorizontalAlignment="Stretch"
+                              IsExpanded="False">
+                        <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                                    Margin="{StaticResource TinyTopMargin}">
+                            <TextBlock Classes="caption"
+                                       TextWrapping="Wrap"
+                                       Text="只用于推算两条腿的名义本金、DEX 价格冲击、强平距离与对冲腿数量，默认 10,000 USD / 2 倍通常够用。实际对冲下单的保证金与强平距离按风控配置的杠杆计算，不取这里。"/>
+                            <Grid ColumnDefinitions="*,*"
+                                  ColumnSpacing="{StaticResource GridGutter}">
+                                <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                                    <TextBlock Text="计划本金（USD）" Classes="form-label"/>
+                                    <NumericUpDown Value="{Binding CapitalUsd, Mode=TwoWay}"
+                                                   Minimum="100"
+                                                   Maximum="100000000"
+                                                   Increment="1000"
+                                                   ShowButtonSpinner="False"
+                                                   HorizontalAlignment="Stretch"
+                                                   ToolTip.Tip="用于推算两条腿的名义本金与 DEX 价格冲击"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
+                                    <TextBlock Text="永续腿杠杆（倍）" Classes="form-label"/>
+                                    <NumericUpDown Value="{Binding Leverage, Mode=TwoWay}"
+                                                   Minimum="1"
+                                                   Maximum="20"
+                                                   Increment="1"
+                                                   ShowButtonSpinner="False"
+                                                   HorizontalAlignment="Stretch"
+                                                   ToolTip.Tip="只影响名义本金与强平距离提示；杠杆越高，单边行情下越容易被强平"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </controls:CardView>
+
+            <controls:CardView Header="告警">
+                <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="越过阈值的机会经告警中心上报；同一条件持续期间只报一次，条件解除后再次越过才会再报。"/>
+                    <Grid ColumnDefinitions="*,*"
+                          RowDefinitions="Auto,Auto"
+                          ColumnSpacing="{StaticResource GridGutter}"
+                          RowSpacing="{StaticResource GridGutter}">
+                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="资金费告警阈值：扣费后年化（%）" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding MinNetAnnualizedPercent, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="1000"
+                                           Increment="1"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="扣费后年化（不含基差漂移与实付滑点）不低于该值时经告警中心上报一次"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="价差告警阈值：净价差（bps）" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding MinCexDexNetBps, Mode=TwoWay}"
+                                           Minimum="0"
+                                           Maximum="10000"
+                                           Increment="5"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="CEX-DEX 价差扣除全部成本后不低于该值时经告警中心上报一次"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="脱锚阈值（偏离 %）" Classes="form-label"/>
+                            <NumericUpDown Value="{Binding DepegThresholdPercent, Mode=TwoWay}"
+                                           Minimum="0.05"
+                                           Maximum="20"
+                                           Increment="0.1"
+                                           ShowButtonSpinner="False"
+                                           HorizontalAlignment="Stretch"
+                                           ToolTip.Tip="稳定币价格偏离 1 美元达到该幅度即判定脱锚并告警"/>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="越过阈值时上报告警" Classes="form-label"/>
+                            <ToggleSwitch Width="{StaticResource ToggleSwitchWidth}"
+                                          HorizontalAlignment="Left"
+                                          IsChecked="{Binding AlertsEnabled, Mode=OneWay}"
+                                          Command="{Binding ToggleAlertsCommand}"
+                                          ToolTip.Tip="关闭后仍可在本页查看，只是不再经告警中心提醒"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </controls:CardView>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

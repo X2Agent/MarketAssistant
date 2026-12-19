@@ -16,6 +16,50 @@ public sealed class InvestmentSelectionScreeningTest
 {
     private const string WideRange = "-99999999999999_99999999999999";
 
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void PopulateScreeningDetails_WithPartialQuotesAndKnownExclusions_ReportsMeasuredLimits()
+    {
+        var result = new InvestmentSelectionResult();
+        var input = new AssetScreeningResult
+        {
+            ScreenedAssets =
+            [
+                new ScreenerCryptoInfo { Symbol = "BTC", Current = 65000m, Pct = 1.5m },
+                new ScreenerCryptoInfo { Symbol = "ETH", Current = null, Pct = -2m }
+            ],
+            Screening = new AssetScreenerResult(
+                [new ScreenerCryptoInfo { Symbol = "BTC" }, new ScreenerCryptoInfo { Symbol = "ETH" }],
+                "CoinGecko / Binance USDT 现货", 5, 3, "计数口径说明"),
+        };
+
+        AnalyzeAssetsExecutor.PopulateScreeningDetails(result, input);
+
+        Assert.AreEqual(2, result.CandidateCount);
+        Assert.Contains("候选 2", result.ScreeningDetails!);
+        Assert.Contains("筛选排除 5", result.ScreeningDetails!);
+        Assert.Contains("池上限未纳入 3", result.ScreeningDetails!);
+        Assert.Contains("1 个候选缺现价或涨跌幅", result.ScreeningDetails!);
+        Assert.Contains("计数口径说明", result.ScreeningDetails!);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void PopulateScreeningDetails_WithUnknownServerFiltering_DoesNotInventExcludedCount()
+    {
+        var result = new InvestmentSelectionResult();
+        var input = new AssetScreeningResult
+        {
+            ScreenedAssets = [new ScreenerStockInfo { Symbol = "600000", Current = 10m, Pct = 0m }],
+            Screening = new AssetScreenerResult([new ScreenerStockInfo { Symbol = "600000", Current = 10m, Pct = 0m }], "雪球", null, null),
+        };
+
+        AnalyzeAssetsExecutor.PopulateScreeningDetails(result, input);
+
+        Assert.AreEqual("雪球 · 候选 1 · 筛选排除 未知。", result.ScreeningDetails);
+    }
+
     #region 雪球报告期与查询参数
 
     [TestMethod]

@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.Favorites;
-using MarketAssistant.Infrastructure.Core;
-using Microsoft.Extensions.DependencyInjection;
+using MarketAssistant.DataProviders.Web3;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Applications.PriceAlert;
@@ -130,9 +129,11 @@ public sealed class AlertRuleSymbolResolver : IDisposable
     {
         var favoriteService = _serviceProvider.GetRequiredKeyedService<IFavoriteService>(marketType);
         var favorites = await favoriteService.GetFavoritesCodesAsync(cancellationToken).ConfigureAwait(false);
+
+        // 自选股批量规则只覆盖交易所标的：链上代币行情走独立的 DEX 轮询，须为其建单标的规则
         return [.. favorites
             .Select(favorite => favorite.Code)
-            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Where(code => !string.IsNullOrWhiteSpace(code) && !CryptoAssetRef.IsChainToken(code))
             .Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 

@@ -12,6 +12,9 @@ public static class AnalystNames
     public const string Sentiment = "MarketSentimentAnalyst";
     public const string News = "NewsEventAnalyst";
     public const string CryptoMetrics = "CryptoMetricsAnalyst";
+    public const string OnChain = "OnChainAnalyst";
+    public const string Prediction = "PredictionAnalyst";
+    public const string PredictionScan = "PredictionScanAnalyst";
     public const string Coordinator = "CoordinatorAnalyst";
 
     /// <summary>系统说明消息的作者名（产物读取指引、维度缺失说明等）。</summary>

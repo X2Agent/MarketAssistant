@@ -1,6 +1,7 @@
 using MarketAssistant.Infrastructure.Core;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 
 namespace MarketAssistant.Services;
 
@@ -165,6 +166,45 @@ public class UserMemoryService(ILogger<UserMemoryService> logger, string? dbPath
         };
     }
 
+    public async Task<IReadOnlyList<UserMemoryEntry>> ListEntriesAsync(CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(InitializeDatabaseAsync);
+        await using var conn = await OpenConnectionAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT category, key, value, priority, updated_at FROM memories
+            ORDER BY category, priority DESC, updated_at DESC, key
+            """;
+
+        var entries = new List<UserMemoryEntry>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            entries.Add(new UserMemoryEntry(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.GetInt32(3), DateTime.Parse(reader.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)));
+        }
+        return entries;
+    }
+
+    public async Task<bool> UpdateMemoryValueAsync(string category, string key, string value, CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(InitializeDatabaseAsync);
+        await using var conn = await OpenConnectionAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE memories SET value = @value, updated_at = @updatedAt
+            WHERE category = @category AND key = @key
+                AND LENGTH(@value) + (SELECT COALESCE(SUM(LENGTH(value)), 0) FROM memories
+                                     WHERE category <> @category OR key <> @key) <= @maxChars
+            """;
+        cmd.Parameters.AddWithValue("@category", category);
+        cmd.Parameters.AddWithValue("@key", key);
+        cmd.Parameters.AddWithValue("@value", value);
+        cmd.Parameters.AddWithValue("@updatedAt", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("@maxChars", MaxTotalChars);
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
     private async Task<bool> ExistsAsync(string category, string key, CancellationToken ct)
     {
         await using var conn = await OpenConnectionAsync(ct);
@@ -195,6 +235,8 @@ public class UserMemoryService(ILogger<UserMemoryService> logger, string? dbPath
         Logger.LogInformation("用户记忆数据库初始化完成");
     }
 }
+
+public sealed record UserMemoryEntry(string Category, string Key, string Value, int Priority, DateTime UpdatedAtUtc);
 
 /// <summary>
 /// 记忆用量统计

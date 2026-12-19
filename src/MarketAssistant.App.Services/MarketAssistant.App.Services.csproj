@@ -54,5 +54,7 @@
     <PackageReference Include="YamlDotNet" />
     <!-- RSS 解析（CoinTelegraph 等虚拟币新闻源） -->
     <PackageReference Include="System.ServiceModel.Syndication" />
+    <!-- Hyperliquid 交易适配器（签名与动作哈希）；只在 Trading/Exchanges/Hyperliquid 下使用 -->
+    <PackageReference Include="HyperLiquid.Net" />
   </ItemGroup>
 </Project>

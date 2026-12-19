@@ -59,9 +59,36 @@ public sealed class PriceFormatterTest
     [DataRow(999.99d, "999.9900")]
     [DataRow(1d, "1.0000")]
     [DataRow(0.5d, "0.500000")]
-    [DataRow(0.00001234d, "0.000012")]
+    [DataRow(0.001d, "0.001000")]
     public void Format_Crypto_ShouldUseMagnitudeTiers(double price, string expected)
     {
         Assert.AreEqual(expected, PriceFormatter.Format((decimal)price, MarketType.Crypto));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    [DataRow("0.000003413", "0.000003413")]
+    [DataRow("0.00001234", "0.00001234")]
+    [DataRow("0.0005", "0.0005000")]
+    [DataRow("0.0009999", "0.0009999")]
+    [DataRow("0.0000000012345", "0.000000001235")]
+    public void Format_CryptoBelowOneThousandth_ShouldKeepFourSignificantDigits(string price, string expected)
+    {
+        // PEPE 一类价格若固定 6 位会显示成 0.000003，更小的显示成 0.000000
+        Assert.AreEqual(expected, PriceFormatter.Format(decimal.Parse(price, CultureInfo.InvariantCulture), MarketType.Crypto));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void Format_CryptoZeroPrice_ShouldStayAtSixDecimals()
+    {
+        Assert.AreEqual("0.000000", PriceFormatter.Format(0m, MarketType.Crypto));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void Format_CryptoExtremelySmallPrice_ShouldCapAtTwelveDecimals()
+    {
+        Assert.AreEqual("0.000000000012", PriceFormatter.Format(0.0000000000123m, MarketType.Crypto));
     }
 }

@@ -1,3 +1,4 @@
+using MarketAssistant.Services.Trading.Hedge;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Data.Sqlite;
@@ -6,11 +7,13 @@ using Microsoft.Extensions.Logging;
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
-/// 交易数据持久化门面，管理策略、交易记录、持仓、日统计、账户快照与风控配置的 SQLite 存储。
-/// 对外保持原有公开契约（含 virtual 测试替换点）；内部按聚合根拆分为
+/// 单个交易环境的数据持久化门面，管理策略、交易记录、持仓、日统计、账户快照与风控配置的 SQLite 存储。
+/// 实例在构造时绑定一个固定环境（场所 × 模式），多个环境的实例各自独立、可同时运行；
+/// 对外保持原有公开契约（含 virtual 测试替换点），内部按聚合根拆分为
 /// <see cref="TradingStrategyRepository"/>/<see cref="TradeRecordRepository"/>/<see cref="PositionRepository"/>/
 /// <see cref="DailyStatsRepository"/>/<see cref="AccountSnapshotRepository"/>/<see cref="RiskConfigRepository"/>，
-/// schema 初始化统一由 <see cref="TradingSchemaInitializer"/> 负责。
+/// schema 初始化由所有环境共享的 <see cref="TradingSchemaInitializer"/> 单例负责（避免多个环境并发迁移同一个库）。
+/// 另持有一个对冲组仓储，只读：风控据此判断本环境的合约是否被对冲腿占用（对冲组表是全局的，不归任何环境）。
 /// </summary>
 public class TradingDataService
 {
@@ -21,33 +24,36 @@ public class TradingDataService
     private readonly AccountSnapshotRepository _accountSnapshots;
     private readonly RiskConfigRepository _riskConfig;
     private readonly TradeRecordRepository _records;
-    private readonly TradingControlRepository _control;
-    private readonly TradingEnvironmentService _environment;
+    private readonly HedgeGroupRepository _hedgeGroups;
 
-    public TradingDataService(
-        TradingEnvironmentService tradingEnvironmentService,
-        ILogger<TradingDataService> logger)
+    internal TradingDataService(TradingEnvironment environment, TradingSchemaInitializer schema, ILogger logger)
     {
-        _schema = new TradingSchemaInitializer(logger);
-        _environment = tradingEnvironmentService;
-        _strategies = new TradingStrategyRepository(_schema, tradingEnvironmentService, logger);
-        _positions = new PositionRepository(_schema, tradingEnvironmentService, logger);
-        _dailyStats = new DailyStatsRepository(_schema, tradingEnvironmentService, logger);
-        _accountSnapshots = new AccountSnapshotRepository(_schema, tradingEnvironmentService, logger);
-        _riskConfig = new RiskConfigRepository(_schema, tradingEnvironmentService, logger);
-        _records = new TradeRecordRepository(_schema, tradingEnvironmentService, logger, _positions, _dailyStats);
-        _control = new TradingControlRepository(_schema, tradingEnvironmentService, logger);
+        Environment = environment;
+        _schema = schema;
+        _hedgeGroups = new HedgeGroupRepository(schema, logger);
+        _strategies = new TradingStrategyRepository(schema, environment, logger);
+        _positions = new PositionRepository(schema, environment, logger);
+        _dailyStats = new DailyStatsRepository(schema, environment, logger);
+        _accountSnapshots = new AccountSnapshotRepository(schema, environment, logger);
+        _riskConfig = new RiskConfigRepository(schema, environment, logger);
+        _records = new TradeRecordRepository(schema, environment, logger, _positions, _dailyStats);
     }
 
-    /// <summary>当前交易环境 key（与仓储一致，影子账本按环境隔离）。</summary>
-    public string CurrentEnvironmentKey => TradingEnvironmentKeys.FromMode(_environment.CurrentMode);
+    /// <summary>仅供单元测试替身派生：用默认库路径的独立 schema 初始化器，生产环境走 internal 构造函数共享单例。</summary>
+    protected TradingDataService(TradingEnvironment environment, ILogger<TradingDataService> logger)
+        : this(environment, new TradingSchemaInitializer(logger), logger)
+    {
+    }
+
+    /// <summary>本实例绑定的交易环境（场所 × 模式），构造后不变。</summary>
+    public TradingEnvironment Environment { get; }
+
+    /// <summary>本环境的分区 key（与仓储一致，影子账本按环境隔离）。</summary>
+    public string EnvironmentKey => TradingEnvironmentKeys.From(Environment);
 
     /// <summary>打开交易数据库连接（影子账本等跨仓储读写复用同一 schema 初始化）。</summary>
-    public async Task<Microsoft.Data.Sqlite.SqliteConnection> OpenShadowConnectionAsync(CancellationToken ct = default)
-    {
-        await _schema.EnsureSchemaInitializedAsync().ConfigureAwait(false);
-        return await _schema.CreateConnectionAsync(ct).ConfigureAwait(false);
-    }
+    public Task<Microsoft.Data.Sqlite.SqliteConnection> OpenShadowConnectionAsync(CancellationToken ct = default)
+        => _schema.OpenInitializedConnectionAsync(ct);
 
     // ─────────────────────────── 策略 ───────────────────────────
 
@@ -149,7 +155,8 @@ public class TradingDataService
     /// 按交易所实际持仓校准本地账本（只对齐未平量与均价，不重算历史盈亏）。
     /// 由 <c>PositionReconciliationService</c> 在启动与周期对账时调用。
     /// </summary>
-    public Task ReconcileOpenPositionAsync(
+    /// <remarks>virtual 供单元测试替换（对账写库路径）。</remarks>
+    public virtual Task ReconcileOpenPositionAsync(
         string symbol, PositionSide side, decimal targetRemainingQty, decimal exchangeEntryPrice,
         CancellationToken ct = default)
         => _positions.ReconcileOpenPositionAsync(symbol, side, targetRemainingQty, exchangeEntryPrice, ct);
@@ -171,20 +178,18 @@ public class TradingDataService
     public virtual Task<RiskConfig> LoadRiskConfigAsync(CancellationToken ct = default)
         => _riskConfig.LoadRiskConfigAsync(ct);
 
-    public Task SaveRiskConfigAsync(RiskConfig config, CancellationToken ct = default)
+    public virtual Task SaveRiskConfigAsync(RiskConfig config, CancellationToken ct = default)
         => _riskConfig.SaveRiskConfigAsync(config, ct);
 
-    // ─────────────────────────── 紧急停止状态 ───────────────────────────
+    // ─────────────────────────── 对冲占用 ───────────────────────────
 
-    /// <summary>读取全局紧急停止状态（跨重启生效）。</summary>
-    /// <remarks>virtual 供单元测试替换。</remarks>
-    public virtual Task<(bool Halted, string Reason, DateTime? HaltedAtUtc)> LoadTradingHaltAsync(CancellationToken ct = default)
-        => _control.LoadAsync(ct);
-
-    /// <summary>写入全局紧急停止状态。</summary>
-    /// <remarks>virtual 供单元测试替换。</remarks>
-    public virtual Task SaveTradingHaltAsync(bool halted, string reason, CancellationToken ct = default)
-        => halted ? _control.HaltAsync(reason, ct) : _control.ResumeAsync(ct);
+    /// <summary>
+    /// 本环境此合约上还有未平对冲腿的对冲组（含开仓中、回滚中与孤腿）；没有为 null。
+    /// 对冲组表是全局的，这里只按腿所在的环境过滤；风控据此拒绝与对冲腿抢同一个仓位的非对冲订单。
+    /// </summary>
+    /// <remarks>virtual 供单元测试替换（风控的腿独占闸门）。</remarks>
+    public virtual Task<HedgeGroup?> FindLiveHedgeGroupAsync(string symbol, CancellationToken ct = default)
+        => _hedgeGroups.FindByLiveLegAsync(Environment, symbol, ct);
 
     /// <summary>
     /// 在同一事务内完成建表、旧结构迁移和索引创建（供单元测试直接驱动 schema 迁移）。

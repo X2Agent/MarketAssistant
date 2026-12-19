@@ -109,13 +109,7 @@ public sealed class CryptoPortfolioServiceSpotTest
             NullLogger<BinanceMarketDataService>.Instance,
             new MemoryCache(new MemoryCacheOptions()));
 
-        var settingService = new Mock<IUserSettingService>();
-        settingService.SetupGet(s => s.CurrentSetting)
-            .Returns(new UserSetting { CryptoTradingMode = TradingMode.LiveSpot });
-        var environment = new TradingEnvironmentService(
-            settingService.Object,
-            Mock.Of<IMarketMonitorProvider>(),
-            NullLogger<TradingEnvironmentService>.Instance);
+        var environment = new TradingEnvironment(TradingVenue.Binance, TradingMode.LiveSpot);
         var dataService = new Mock<TradingDataService>(environment, NullLogger<TradingDataService>.Instance);
         dataService.Setup(s => s.GetOpenPositionAvgEntryPriceAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(0m);
@@ -124,7 +118,6 @@ public sealed class CryptoPortfolioServiceSpotTest
             exchangeClient,
             marketData,
             dataService.Object,
-            environment,
             new MemoryCache(new MemoryCacheOptions()),
             NullLogger<CryptoPortfolioService>.Instance);
     }

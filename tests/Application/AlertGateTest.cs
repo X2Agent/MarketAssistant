@@ -50,6 +50,45 @@ public sealed class AlertGateTest
         Assert.IsFalse(gate.IsGated(MarketType.Crypto, "ETHUSDT"));
         Assert.IsFalse(gate.IsGated(MarketType.Crypto, ""));
     }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void ScopedGate_ShouldOnlyGateItsOwnScope()
+    {
+        // 强平预警属于具体账户：OKX 账户的门只拦 OKX 环境的订单
+        var gate = new AlertGate();
+        gate.Activate(MarketType.Crypto, "BTCUSDT", "crypto-okx-live-futures");
+
+        Assert.IsTrue(gate.IsGated(MarketType.Crypto, "BTCUSDT", "crypto-okx-live-futures"));
+        Assert.IsFalse(gate.IsGated(MarketType.Crypto, "BTCUSDT", "crypto-live-futures"), "另一个环境不受影响");
+        Assert.IsFalse(gate.IsGated(MarketType.Crypto, "BTCUSDT"), "不带作用域的查询只看标的级门，不看某个环境的门");
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void SymbolLevelGate_ShouldGateEveryScope()
+    {
+        // 标的级门（如价格告警，作用域为空）对所有交易环境生效，与此前行为一致
+        var gate = new AlertGate();
+        gate.Activate(MarketType.Crypto, "BTCUSDT");
+
+        Assert.IsTrue(gate.IsGated(MarketType.Crypto, "BTCUSDT", "crypto-okx-live-futures"));
+        Assert.IsTrue(gate.IsGated(MarketType.Crypto, "BTCUSDT", "crypto-live-futures"));
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void DeactivatingOneScope_ShouldNotReleaseAnotherScope()
+    {
+        var gate = new AlertGate();
+        gate.Activate(MarketType.Crypto, "BTCUSDT", "crypto-okx-live-futures");
+        gate.Activate(MarketType.Crypto, "BTCUSDT", "crypto-live-futures");
+
+        gate.Deactivate(MarketType.Crypto, "BTCUSDT", "crypto-okx-live-futures");
+
+        Assert.IsFalse(gate.IsGated(MarketType.Crypto, "BTCUSDT", "crypto-okx-live-futures"));
+        Assert.IsTrue(gate.IsGated(MarketType.Crypto, "BTCUSDT", "crypto-live-futures"), "解除一个环境的门不得放开另一个环境");
+    }
 }
 
 [TestClass]

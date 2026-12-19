@@ -3,6 +3,7 @@ using MarketAssistant.Agents.Analysts.Attributes;
 using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Agents.PromptConfiguration;
 using MarketAssistant.Agents.Tools.Abstractions;
+using MarketAssistant.Infrastructure.Core;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using System.ComponentModel;
@@ -17,7 +18,7 @@ namespace MarketAssistant.Services.Agents.Analysts;
 [Description("整合了策略分析师和股票研究分析师的功能")]
 [RequiredAnalyst]
 [RequiresTools(typeof(IBasicDataTools))]
-[RequiresTools(typeof(IOnChainTools))]
+[SupportedMarkets(MarketType.AShare, MarketType.Crypto)]
 public class FundamentalAnalystAgent(
     IChatClient chatClient,
     IList<AITool> tools,

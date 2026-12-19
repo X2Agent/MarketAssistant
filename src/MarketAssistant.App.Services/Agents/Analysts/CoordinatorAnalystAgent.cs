@@ -20,7 +20,7 @@ namespace MarketAssistant.Services.Agents.Analysts;
 [DisplayName("协调分析师")]
 [Description("整合多维度分析师结论并提供投资建议")]
 [RequiredAnalyst]
-
+[SupportedMarkets(MarketType.AShare, MarketType.Crypto)]
 public class CoordinatorAnalystAgent(
     IChatClient chatClient,
     IList<AITool> tools,

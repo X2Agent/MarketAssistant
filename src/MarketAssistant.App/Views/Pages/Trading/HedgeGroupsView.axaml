@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:trading="using:MarketAssistant.Views.Components.Trading"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
+             x:Class="MarketAssistant.Views.Pages.Trading.HedgeGroupsView"
+             x:DataType="vm:HedgeGroupsViewModel">
+
+    <!-- 策略运行页的「对冲组」分段：持有中的组（含孤腿）在上，已结束的组按「复盘」列在下。
+         对冲组由分处两个交易环境的腿组成，不属于上方环境筛选条选中的某个环境，所以这里始终列出全部。
+         不套 ScrollViewer：滚动由交易台的分段容器提供。失败浮层在本视图自己的位置出现，不会盖住上方固定的状态条。 -->
+    <StackPanel Spacing="{StaticResource DefaultSpacing}">
+
+        <!-- 首屏骨架：结构与下方「对冲组」卡一致（标题，其下几行） -->
+        <controls:SkeletonCard IsVisible="{Binding IsInitialLoading}">
+            <StackPanel Spacing="{StaticResource SmallSpacing}">
+                <controls:SkeletonLines Row="Body" LineCount="1" LineWidths="120"/>
+                <controls:SkeletonLines Row="BodySm" LineCount="3" LineWidths="320,260,200"/>
+            </StackPanel>
+        </controls:SkeletonCard>
+
+        <!-- 内容在读到过一次之后常驻：之后每次刷新（组状态变化时）不闪烁 -->
+        <StackPanel Spacing="{StaticResource DefaultSpacing}" IsVisible="{Binding HasLoadedContent}">
+
+            <controls:CardView>
+                <controls:CardView.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Text="对冲组" Classes="card-title"/>
+                        <TextBlock Classes="caption" VerticalAlignment="Center"
+                                   Text="{Binding LiveGroups.Count, StringFormat={}{0} 个}"/>
+                    </StackPanel>
+                </controls:CardView.Header>
+                <StackPanel Spacing="{StaticResource SmallSpacing}">
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="每个对冲组是两条方向相反的腿，分处两个交易环境：浮动盈亏、净敞口与距强平都是监控每分钟读到的实时数字。「平仓」把仍持有的腿一起平掉，需要你在确认框里批准。"/>
+                    <Panel>
+                        <TextBlock Text="还没有对冲组。在「套利雷达」的「机会」里，对资金费类机会点「对冲」，确认后按两条腿开仓。"
+                                   IsVisible="{Binding !HasLiveGroups}"
+                                   Classes="caption"
+                                   TextWrapping="Wrap"
+                                   HorizontalAlignment="Center"
+                                   Margin="{StaticResource DefaultMargin}"/>
+                        <ItemsControl ItemsSource="{Binding LiveGroups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:HedgeGroupRowViewModel">
+                                    <trading:HedgeGroupRowView/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Panel>
+                </StackPanel>
+            </controls:CardView>
+
+            <!-- 复盘：只列最近一批。净盈亏含手续费与资金费；雷达预期是开仓时雷达行上的净年化，本组实际是平仓结算后的净年化 -->
+            <controls:CardView IsVisible="{Binding HasHistory}">
+                <controls:CardView.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Text="已结束 · 复盘" Classes="card-title"/>
+                        <TextBlock Classes="caption" VerticalAlignment="Center"
+                                   Text="{Binding HistoryGroups.Count, StringFormat={}{0} 个}"/>
+                    </StackPanel>
+                </controls:CardView.Header>
+                <StackPanel Spacing="{StaticResource SmallSpacing}">
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="净盈亏含手续费与资金费。「雷达预期」是开仓时雷达行上的净年化，「本组实际」是平仓结算后的净年化，两者的差就是预期与现实的距离。"/>
+                    <ItemsControl ItemsSource="{Binding HistoryGroups}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:HedgeGroupRowViewModel">
+                                <trading:HedgeGroupRowView/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </controls:CardView>
+        </StackPanel>
+
+        <!-- 失败态：读取对冲组失败时，这里给失败说明与重试入口（没有对冲组不是失败，由上面的卡片自己提示） -->
+        <controls:StateOverlayView State="{Binding OverlayState}"
+                                   Message="{Binding OverlayMessage}"
+                                   RetryCommand="{Binding RetryCommand}"
+                                   RetryText="重新加载"
+                                   ShowLoading="False"/>
+    </StackPanel>
+</UserControl>

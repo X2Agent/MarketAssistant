@@ -1,10 +1,10 @@
 using MarketAssistant.Agents.Analysts;
-using MarketAssistant.Agents.Analysts.Attributes;
 using MarketAssistant.Agents.MarketAnalysis.Executors;
 using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Agents.TokenManagement;
+using MarketAssistant.Applications.ChainTokens;
 using MarketAssistant.Applications.Settings;
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Services.Agents.Analysts;
 using MarketAssistant.Services.Agents.MarketAnalysis.Artifacts;
@@ -17,7 +17,6 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Reflection;
 
 namespace MarketAssistant.Agents.MarketAnalysis;
 
@@ -33,6 +32,7 @@ public partial class MarketAnalysisWorkflow(
     AnalysisReportCache reportCache,
     MarketContext marketContext,
     IAnalystArtifactStore artifactStore,
+    ChainTokenMarketService chainTokenMarketService,
     ILogger<MarketAnalysisWorkflow> logger,
     ITokenUsageRecorder? tokenUsageRecorder = null)
 {
@@ -44,6 +44,7 @@ public partial class MarketAnalysisWorkflow(
     private readonly AnalysisReportCache _reportCache = reportCache;
     private readonly MarketContext _marketContext = marketContext;
     private readonly IAnalystArtifactStore _artifactStore = artifactStore;
+    private readonly ChainTokenMarketService _chainTokenMarketService = chainTokenMarketService;
     private readonly ITokenUsageRecorder _tokenUsageRecorder = tokenUsageRecorder ?? new TokenUsageRecorder();
 
     /// <summary>
@@ -80,11 +81,14 @@ public partial class MarketAnalysisWorkflow(
     public async Task<MarketAnalysisReport> AnalyzeAsync(
         string assetSymbol,
         Guid runId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? configurationHash = null)
     {
         if (runId == Guid.Empty)
             throw new ArgumentException("Run ID 不能为空", nameof(runId));
 
+        var startedAtUtc = DateTime.UtcNow;
+        var startedAt = Stopwatch.GetTimestamp();
         using var activity = MarketAssistantDiagnostics.StartActivity("market_analysis.workflow.run");
         activity?.SetTag("marketassistant.run.id", runId.ToString("N"));
         activity?.SetTag("marketassistant.asset.symbol", assetSymbol);
@@ -92,9 +96,12 @@ public partial class MarketAnalysisWorkflow(
         // 运行级 Token 用量作用域：分析师由 MAF 工作流宿主托管（会话由宿主持有），协调分析师显式以
         // session: null 调用，会话累计无法覆盖整次分析，故由作用域承接中间件的用量上报（含并发分析师与协调器重试）
         using var tokenUsageScope = _tokenUsageRecorder.BeginScope(runId);
+        using var toolEvidenceScope = new AnalysisToolEvidenceScope();
 
         // 本次 Run 的市场归属在开始时捕获一次：分析期间用户切换市场不应改变本报告的归属
         var marketType = _marketContext.CurrentMarket;
+        if (marketType == MarketType.Prediction)
+            throw new NotSupportedException("预测市场使用专用的 PredictionAnalysisService，不进入股票/虚拟币多分析师投资分析工作流");
 
         // 分析师运行状态跟踪（键为 MAF Agent ASCII Name，插入顺序即创建顺序），
         // 随每次进度事件生成快照，供 UI 逐位展示各分析师状态与耗时；
@@ -114,7 +121,7 @@ public partial class MarketAnalysisWorkflow(
             });
 
             // 获取启用的分析师列表
-            var enabledAnalysts = GetEnabledAnalysts();
+            var enabledAnalysts = GetEnabledAnalysts(assetSymbol);
             if (enabledAnalysts.Count == 0)
             {
                 throw new InvalidOperationException("没有启用任何分析师，请在设置中至少启用一位分析师");
@@ -124,7 +131,11 @@ public partial class MarketAnalysisWorkflow(
             // 每次分析创建独立的市场快照实例，避免 Singleton 共享可变状态导致并发数据竞争
             var marketSnapshot = new MarketSnapshotContextProvider();
             marketSnapshot.SetData("分析标的", assetSymbol);
-            marketSnapshot.SetData("分析时间", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss UTC"));
+            marketSnapshot.SetData("分析时间", startedAtUtc.ToString("yyyy-MM-dd HH:mm:ss UTC"));
+            if (CryptoAssetRef.IsChainToken(assetSymbol))
+            {
+                await AddChainTokenContextAsync(marketSnapshot, assetSymbol, cancellationToken);
+            }
 
             var runtime = _chatClientFactory.CreateRuntime();
             activity?.SetTag("gen_ai.provider.name", runtime.ProviderId);
@@ -139,10 +150,12 @@ public partial class MarketAnalysisWorkflow(
             var degradationGate = new object();
             var totalForProgress = 0;
 
+            var runModels = new List<AnalysisModelEvidence>();
             var analystAgents = CreateAnalystAgents(
                 enabledAnalysts,
                 marketSnapshot,
                 runtime,
+                runModels,
                 onAnalystDegraded: (analystType, exception) =>
                 {
                     var displayName = GetAnalystDisplayNameFromType(analystType);
@@ -202,10 +215,10 @@ public partial class MarketAnalysisWorkflow(
                 name: "get_analyst_artifact",
                 description: "读取本次运行中某位分析师的完整分析产物全文。仅在需要某维度细节时调用，不要凭摘要编造内容。");
 
+            var coordinatorRuntime = AnalystModelAssignment.ResolveRuntime(_userSettingService.CurrentSetting, _chatClientFactory, _logger, typeof(CoordinatorAnalystAgent), runtime);
             var coordinatorAgent = _analystAgentFactory.CreateAnalyst(
-                typeof(CoordinatorAnalystAgent),
-                ResolveRuntimeForRole(typeof(CoordinatorAnalystAgent), runtime),
-                extraTools: [getArtifactTool]);
+                typeof(CoordinatorAnalystAgent), coordinatorRuntime, extraTools: [getArtifactTool]);
+            runModels.Add(new("协调分析师", coordinatorRuntime.ProviderId, coordinatorRuntime.ModelId));
             var coordinatorExecutor = new CoordinatorExecutor(
                 coordinatorAgent,
                 runId,
@@ -252,8 +265,6 @@ public partial class MarketAnalysisWorkflow(
             // 回填本次运行的 Token 用量（含并发分析师与协调器重试），随报告一并持久化
             finalReport.Usage = tokenUsageScope.Snapshot();
 
-            // 缓存分析结果，供交易决策模块使用
-            _reportCache.Set(assetSymbol, finalReport);
             activity?.SetTag("marketassistant.analyst.completed_count", createdAgents.Count);
             activity?.SetTag("gen_ai.usage.input_tokens", finalReport.Usage.InputTokens);
             activity?.SetTag("gen_ai.usage.output_tokens", finalReport.Usage.OutputTokens);
@@ -266,6 +277,10 @@ public partial class MarketAnalysisWorkflow(
             {
                 terminalFailedAnalysts = [.. failedAnalystNames.Concat(degradedAnalysts).Distinct(StringComparer.Ordinal)];
             }
+
+            finalReport.RunEvidence = new(startedAtUtc, Stopwatch.GetElapsedTime(startedAt), runModels,
+                toolEvidenceScope.Snapshot(), configurationHash, terminalFailedAnalysts);
+            _reportCache.Set(assetSymbol, finalReport);
 
             OnProgressChanged(runId, assetSymbol, new AnalysisProgressEventArgs
             {

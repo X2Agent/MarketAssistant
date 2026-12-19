@@ -1,3 +1,4 @@
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.AI;
@@ -17,6 +18,8 @@ public sealed partial class AISignalStrategyExecutor(
     TradeExecutor tradeExecutor,
     ShadowTradingService shadowTradingService,
     SignalAlertEvaluator signalAlertEvaluator,
+    ITradingExecutionTools executionTools,
+    IStrategyTools strategyTools,
     ILogger<AISignalStrategyExecutor> logger)
 {
     private readonly ITradingAgentFactory _agentFactory = agentFactory;
@@ -431,7 +434,7 @@ public sealed partial class AISignalStrategyExecutor(
     /// </summary>
     private async Task<string> InvokeAgentAsync(string prompt, CancellationToken ct)
     {
-        var agent = _agentFactory.CreateAutomationAgent();
+        var agent = _agentFactory.CreateAutomationAgent(executionTools, strategyTools);
         var messages = new List<ChatMessage>
         {
             new(ChatRole.User, prompt)

@@ -17,5 +17,11 @@ public enum MarketType
     /// 虚拟币市场
     /// </summary>
     [Description("虚拟币")]
-    Crypto
+    Crypto,
+
+    /// <summary>
+    /// 预测市场（如 Polymarket）
+    /// </summary>
+    [Description("预测市场")]
+    Prediction
 }

@@ -67,10 +67,66 @@ public static class ChainRegistry
         return Aliases.TryGetValue(key, out var canonical) ? canonical : key.ToLowerInvariant();
     }
 
+    /// <summary>规范链名 → GeckoTerminal 网络名（与 DexScreener 链全名不同，如 polygon → polygon_pos）。</summary>
+    private static readonly Dictionary<string, string> GeckoTerminalNetworks = new()
+    {
+        ["ethereum"] = "eth",
+        ["bsc"] = "bsc",
+        ["polygon"] = "polygon_pos",
+        ["arbitrum"] = "arbitrum",
+        ["optimism"] = "optimism",
+        ["avalanche"] = "avax",
+        ["base"] = "base",
+        ["solana"] = "solana"
+    };
+
+    /// <summary>规范链名 → CoinGecko 资产平台 ID（按合约地址查币种用，如 bsc → binance-smart-chain）。</summary>
+    private static readonly Dictionary<string, string> CoinGeckoPlatforms = new()
+    {
+        ["ethereum"] = "ethereum",
+        ["bsc"] = "binance-smart-chain",
+        ["polygon"] = "polygon-pos",
+        ["arbitrum"] = "arbitrum-one",
+        ["optimism"] = "optimistic-ethereum",
+        ["avalanche"] = "avalanche",
+        ["base"] = "base",
+        ["solana"] = "solana"
+    };
+
+    private static readonly Dictionary<string, string> DisplayNames = new()
+    {
+        ["ethereum"] = "Ethereum",
+        ["bsc"] = "BNB Chain",
+        ["polygon"] = "Polygon",
+        ["arbitrum"] = "Arbitrum",
+        ["optimism"] = "Optimism",
+        ["avalanche"] = "Avalanche",
+        ["base"] = "Base",
+        ["solana"] = "Solana"
+    };
+
     /// <summary>
     /// 规范链名 → GoPlus 数字链 ID；Solana 返回 null（须走 GoPlus 专用 Solana 端点）。
     /// 未收录的链返回 null，由调用方决定透传或报错。
     /// </summary>
     public static string? ToGoPlusChainId(string canonical) =>
         Chains.TryGetValue(canonical, out var goPlusChainId) ? goPlusChainId : null;
+
+    /// <summary>是否为本应用支持的八条主流链之一（链上代币资产只放行这八条）。</summary>
+    public static bool IsSupported(string canonical) => Chains.ContainsKey(canonical);
+
+    /// <summary>是否为 EVM 链（Solana 之外的主流链）。</summary>
+    public static bool IsEvm(string canonical) => Chains.TryGetValue(canonical, out var goPlusChainId) && goPlusChainId is not null;
+
+    /// <summary>规范链名 → GeckoTerminal 网络名；仅接受 <see cref="IsSupported"/> 为真的链。</summary>
+    public static string ToGeckoTerminalNetwork(string canonical) => GeckoTerminalNetworks[canonical];
+
+    /// <summary>规范链名 → CoinGecko 资产平台 ID；仅接受 <see cref="IsSupported"/> 为真的链。</summary>
+    public static string ToCoinGeckoPlatformId(string canonical) => CoinGeckoPlatforms[canonical];
+
+    /// <summary>规范链名 → 界面显示名（如 bsc → BNB Chain）；未收录的链原样返回。</summary>
+    public static string ToDisplayName(string canonical) => DisplayNames.GetValueOrDefault(canonical, canonical);
+
+    /// <summary>八条主流链的规范链名。</summary>
+    public static IEnumerable<string> SupportedChains => Chains.Keys;
 }

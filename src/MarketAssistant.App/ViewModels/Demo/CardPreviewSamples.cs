@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using MarketAssistant.Agents.MarketAnalysis.Models;
 
@@ -414,6 +413,39 @@ public static class CardPreviewSamples
             }
         }));
 
+    private static readonly CardPreviewSample OnChain = new(
+        "链上分析师",
+        "OnChainAnalyst",
+        "已完成合约审计与链上数据查询（以下为虚构示例数据），结果如下：",
+        Serialize(new OnChainAnalysisResult
+        {
+            ContractSecurity = new OnChainContractSecurity
+            {
+                SecurityScore = 6f,
+                RiskLevel = "warning",
+                KeyRisks = ["合约所有者权限未放弃，可修改买卖税率", "卖出税率 5%"]
+            },
+            HolderLiquidity = new OnChainHolderLiquidity
+            {
+                StructureScore = 4.5f,
+                ConcentrationNote = "前十持有者合计 38%，其中合约地址 12%，创建者持仓 6%",
+                LiquidityRiskNote = "LP 仅 8% 已锁仓，62% 由未锁仓钱包持有，存在撤池风险"
+            },
+            ProtocolValue = new OnChainProtocolAssessment
+            {
+                ProtocolScore = 7f,
+                UsageAndRevenueNote = "TVL 4.2 亿美元，7 日 +6.4%；24 小时手续费 38 万美元",
+                ValuationNote = "市值/年化手续费约 21 倍，处于同类协议中位水平"
+            },
+            Ecosystem = new OnChainEcosystemAssessment
+            {
+                EcosystemScore = 7.5f,
+                ChainUsageNote = "所在公链 DEX 成交量日环比 +12%，手续费收入稳定",
+                StablecoinNote = "主要稳定币流通量 7 日净流入，锚定偏离小于 5 bps"
+            },
+            RedFlags = ["62% 的流动性由未锁仓钱包持有，随时可能被撤池"]
+        }));
+
     /// <summary>形态下拉框的全部选项。</summary>
     public static IReadOnlyList<CardPreviewShapeOption> ShapeOptions { get; } =
     [
@@ -425,7 +457,7 @@ public static class CardPreviewSamples
 
     /// <summary>可单独追加到聊天里的全部样本。</summary>
     public static IReadOnlyList<CardPreviewSample> All { get; } =
-        [Fundamental, Sentiment, Technical, Financial, FinancialMissingData, News, Coordinator, CryptoMetrics];
+        [Fundamental, Sentiment, Technical, Financial, FinancialMissingData, News, Coordinator, CryptoMetrics, OnChain];
 
     /// <summary>
     /// 一次完整 A 股分析的消息序列：每位分析师搭配不同的输出形态，模拟线上形态参差不齐的真实情况。

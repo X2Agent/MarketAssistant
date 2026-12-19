@@ -1,9 +1,7 @@
 using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Agents.Tools.AShare;
 using MarketAssistant.Agents.Tools.Crypto;
-using MarketAssistant.Agents.Tools.Models.Technical;
 using MarketAssistant.Applications.Charts;
-using MarketAssistant.Applications.Charts.Models;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Applications.Technical;
 using MarketAssistant.Infrastructure.Core;
@@ -48,6 +46,7 @@ public class TechnicalDataToolsTest
 
         // 注册命名 HttpClient（含 BaseAddress 与弹性策略），与生产配置一致
         services.AddNamedMarketHttpClients();
+        services.AddTestChainTokenMarket();
 
         // 注册虚拟币 KLine 服务依赖的数据服务
         services.AddSingleton<BinanceMarketDataService>();

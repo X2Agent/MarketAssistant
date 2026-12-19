@@ -76,15 +76,17 @@
 
     <Grid Margin="{StaticResource PagePadding}" RowDefinitions="Auto,*">
 
-        <!-- 资产基本信息卡片：单行布局——名称+代码、价格+涨跌、操作按钮；
-             逐 bar 行情指标见 K 线图例，快照级指标见右栏「行情数据」 -->
+        <!-- 资产基本信息卡片：两行布局——首行名称+代码、价格+涨跌、操作按钮；
+             数据时效说明在价格下方（随价格列起点对齐），逐 bar 行情指标见 K 线图例，快照级指标见右栏「行情数据」 -->
         <controls:CardView Grid.Row="0">
-            <!-- 名称、价格、按钮按内容宽排版，数据时效说明占剩余宽度、不足时先被省略；
+            <!-- 名称、价格、按钮按内容宽排版；数据时效说明独占第二行、可换行完整显示；
                  窄窗（compact）下隐藏数据时效说明与按钮文字，只留图标 -->
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto"
+                  RowDefinitions="Auto,Auto"
+                  ColumnSpacing="{StaticResource DefaultSpacing}">
 
                 <!-- 名称与代码：标题用 MaxWidth 封顶并省略，代码徽章紧随其后 -->
-                <StackPanel Grid.Column="0"
+                <StackPanel Grid.Row="0" Grid.Column="0"
                             Orientation="Horizontal"
                             Spacing="{StaticResource SmallSpacing}"
                             VerticalAlignment="Center">
@@ -98,7 +100,7 @@
                             CornerRadius="{StaticResource TinyCornerRadius}"
                             Padding="{StaticResource TagPadding}"
                             VerticalAlignment="Center">
-                        <TextBlock Text="{Binding AssetCode}"
+                        <TextBlock Text="{Binding DisplayCode}"
                                    FontSize="{StaticResource CaptionFontSize}"
                                    FontWeight="{DynamicResource WeightNumber}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -106,7 +108,7 @@
                 </StackPanel>
 
                 <!-- 价格与涨跌（紧随名称代码，一行展示） -->
-                <StackPanel Grid.Column="1"
+                <StackPanel Grid.Row="0" Grid.Column="1"
                             Orientation="Horizontal"
                             Spacing="{StaticResource SmallSpacing}"
                             VerticalAlignment="Center">
@@ -131,16 +133,16 @@
                                VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <!-- 数据时效说明：与标题同行，右侧让位给操作按钮，宽度不足时省略 -->
-                <TextBlock Grid.Column="2"
+                <!-- 数据时效说明：位于价格下方（与价格左对齐），换行完整显示，不再被挤成省略号 -->
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
                            Classes="caption header-disclaimer"
-                           Text="行情延迟约 3 秒 · 数据仅供参考，不构成投资建议"
-                           TextTrimming="CharacterEllipsis"
+                           Text="{Binding DisclaimerText}"
+                           TextWrapping="Wrap"
                            VerticalAlignment="Center"
-                           Margin="{StaticResource SmallLeftMargin}"/>
+                           Margin="0,4,0,0"/>
 
                     <!-- 右侧：操作按钮组（紧随价格信息，不在卡片中间拉出空白） -->
-                    <StackPanel Grid.Column="3"
+                    <StackPanel Grid.Row="0" Grid.Column="3"
                                 Orientation="Horizontal"
                                 Spacing="{StaticResource SmallSpacing}"
                                 VerticalAlignment="Center">
@@ -610,7 +612,7 @@
                             IsVisible="{Binding !SupportsOrderBook}">
                         <StackPanel Spacing="{StaticResource TinySpacing}">
                             <TextBlock Classes="sectionHeader" Text="盘口"/>
-                            <TextBlock Text="当前市场暂无盘口数据源，已展示行情数据。"
+                            <TextBlock Text="{Binding OrderBookUnavailableText}"
                                        FontSize="{StaticResource CaptionFontSize}"
                                        Foreground="{DynamicResource TextSecondaryBrush}"
                                        TextWrapping="Wrap"/>

@@ -6,8 +6,6 @@ namespace MarketAssistant.Infrastructure.Providers;
 public interface IModelProviderPolicy
 {
     ModelApiProtocol GetProtocol(ModelProvider provider, string modelId);
-
-    bool RequiresApiKeyForModel(ModelProvider provider, string? modelId);
 }
 
 /// <summary>
@@ -22,12 +20,11 @@ internal sealed class DefaultModelProviderPolicy : IModelProviderPolicy
     }
 
     public ModelApiProtocol GetProtocol(ModelProvider provider, string modelId) => provider.Protocol;
-
-    public bool RequiresApiKeyForModel(ModelProvider provider, string? modelId) => provider.RequiresApiKey;
 }
 
 /// <summary>
-/// OpenCode Zen 多协议网关规则。当前应用仅接入其 OpenAI Chat Completions 模型。
+/// OpenCode Zen 多协议网关规则。当前应用仅接入其付费的 OpenAI Chat Completions 模型；
+/// 免费模型（<c>*-free</c>、<c>big-pickle</c>）仅限 OpenCode 客户端内部调用，外部请求会返回 403，不接入。
 /// </summary>
 internal sealed class OpenCodeZenModelPolicy : IModelProviderPolicy
 {
@@ -53,7 +50,12 @@ internal sealed class OpenCodeZenModelPolicy : IModelProviderPolicy
     public ModelApiProtocol GetProtocol(ModelProvider provider, string modelId)
     {
         if (modelId.Equals("big-pickle", StringComparison.OrdinalIgnoreCase) ||
-            ChatCompletionModelPrefixes.Any(prefix =>
+            modelId.EndsWith("-free", StringComparison.OrdinalIgnoreCase))
+        {
+            return ModelApiProtocol.Unsupported;
+        }
+
+        if (ChatCompletionModelPrefixes.Any(prefix =>
                 modelId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
         {
             return ModelApiProtocol.OpenAIChatCompletions;
@@ -62,14 +64,4 @@ internal sealed class OpenCodeZenModelPolicy : IModelProviderPolicy
         // Zen 是多协议网关。未知模型默认拒绝，避免误发到 /chat/completions。
         return ModelApiProtocol.Unsupported;
     }
-
-    public bool RequiresApiKeyForModel(ModelProvider provider, string? modelId)
-    {
-        if (string.IsNullOrWhiteSpace(modelId))
-            return true;
-
-        return !modelId.Equals("big-pickle", StringComparison.OrdinalIgnoreCase) &&
-               !modelId.EndsWith("-free", StringComparison.OrdinalIgnoreCase);
-    }
-
 }

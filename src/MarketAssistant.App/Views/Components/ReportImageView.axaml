@@ -112,7 +112,7 @@
         </StackPanel>
 
         <TextBlock Classes="caption"
-                   Text="MarketAssistant · AI 生成，数据来源网络，仅供参考。投资有风险，入市需谨慎！"
+                   Text="MarketAssistant · 评级、评分、目标价与建议均为 AI 推断；指标为工具结果摘录，未独立核验。仅供参考，不构成投资建议。"
                    TextAlignment="Center"
                    TextWrapping="Wrap"
                    Margin="24"/>

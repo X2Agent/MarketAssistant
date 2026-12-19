@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
-/// 应用级交易确认服务：以单例生命周期订阅 <see cref="TradeExecutor.ConfirmationRequested"/>，
+/// 应用级交易确认服务：以单例生命周期订阅 <see cref="TradingRuntimes.ConfirmationRequested"/>（各环境运行时的确认汇总于此），
 /// 通过 <see cref="IDialogService"/> 弹出全局确认对话框，使 Human-in-the-Loop 确认
 /// 不再依赖交易监控页面的存活（此前仅监控页 VM 订阅，导航离开即退订，
 /// 所有超阈值订单会被静默拒绝）。
@@ -17,32 +17,30 @@ public sealed class TradeConfirmationService : IDisposable
 {
     private const int ConfirmationTimeoutSeconds = 60;
 
-    private readonly TradeExecutor _tradeExecutor;
+    private readonly TradingRuntimes _runtimes;
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notificationService;
-    private readonly TradingEnvironmentService _environmentService;
     private readonly ILogger<TradeConfirmationService> _logger;
 
     private int _pendingConfirmationCount;
 
     public TradeConfirmationService(
-        TradeExecutor tradeExecutor,
+        TradingRuntimes runtimes,
         IDialogService dialogService,
         INotificationService notificationService,
-        TradingEnvironmentService environmentService,
         ILogger<TradeConfirmationService> logger)
     {
-        _tradeExecutor = tradeExecutor;
+        _runtimes = runtimes;
         _dialogService = dialogService;
         _notificationService = notificationService;
-        _environmentService = environmentService;
         _logger = logger;
-        _tradeExecutor.ConfirmationRequested += OnConfirmationRequestedAsync;
+        _runtimes.ConfirmationRequested += OnConfirmationRequestedAsync;
     }
 
-    private async Task<bool> OnConfirmationRequestedAsync(
-        string symbol, OrderSide side, decimal price, decimal quantity, string reason)
+    private async Task<bool> OnConfirmationRequestedAsync(TradeConfirmationRequest confirmation)
     {
+        var (symbol, side, price, quantity, reason, environment) = confirmation;
+
         // 单确认串行化：已有对话框挂起时拒绝新请求（fail-closed，宁可错过不可误做）
         if (Interlocked.CompareExchange(ref _pendingConfirmationCount, 1, 0) != 0)
         {
@@ -65,8 +63,8 @@ public sealed class TradeConfirmationService : IDisposable
                 price,
                 quantity,
                 reason,
-                TradingEnvironmentService.GetModeDisplayName(_environmentService.CurrentMode),
-                _environmentService.IsTestnetMode,
+                TradingEnvironmentService.GetDisplayName(environment),
+                environment.IsTestnet,
                 DateTimeOffset.UtcNow.AddSeconds(ConfirmationTimeoutSeconds));
 
             // 用 Register 回调置标志判定超时：await 之后直接读 IsCancellationRequested
@@ -109,7 +107,7 @@ public sealed class TradeConfirmationService : IDisposable
 
     public void Dispose()
     {
-        _tradeExecutor.ConfirmationRequested -= OnConfirmationRequestedAsync;
+        _runtimes.ConfirmationRequested -= OnConfirmationRequestedAsync;
         GC.SuppressFinalize(this);
     }
 }

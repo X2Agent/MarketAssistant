@@ -1,0 +1,161 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
+             x:Class="MarketAssistant.Views.Pages.RadarRecordPageView"
+             x:DataType="vm:RadarRecordPageViewModel">
+
+    <!-- 套利雷达的「战绩」分段：满足告警条件的资金费类机会满 7 天后，用对应场所已结算的资金费核对当时按费率外推的收益。
+         只核对资金费这一项，不含基差漂移、手续费与滑点实付、资金划转；同一时段的机会彼此相关，条数不等于独立样本。
+         这里不叫“命中”：信号战绩的命中是扣费后的净收益，两者口径不同、不可比。
+         已评估不足 30 条时只显示条数，不显示任何百分比（阈值与文案都来自服务层的 RadarRecordSummary）。
+         已评估与待评估分两张卡：7 天内新记录常多于一张卡的容量，混排会把已有结论的记录挤出列表。 -->
+    <Panel>
+        <ScrollViewer>
+            <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                        IsVisible="{Binding ShowContent}">
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Classes="card-title" Text="雷达机会战绩"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="套利雷达把满足告警条件的资金费类机会（跨所费率差、现货 + 永续）记下来；满 7 天后，用对应场所已结算的资金费核对当时按费率外推的收益。"/>
+                        <TextBlock Classes="caption"
+                                   Text="{Binding LastRefreshText}"
+                                   IsVisible="{Binding LastRefreshText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Classes="btn-secondary"
+                            VerticalAlignment="Center"
+                            Content="{Binding RefreshText}"
+                            Command="{Binding RefreshCommand}"/>
+                </Grid>
+
+                <Expander Classes="inline" Header="口径说明" HorizontalAlignment="Stretch">
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               Margin="{StaticResource TinyTopMargin}"
+                               Text="毛收益为正 = 已实现的资金费毛收益大于 0；覆盖成本 = 7 天实际按参考持有期外推后仍盖过一次性成本（雷达告警用的「净值为正」标准）；兑现率 = 已实现 ÷ 预期。这里不叫“命中”：它与扣费后的净收益口径不同，两者不可比。只核对资金费这一项，不含基差漂移、手续费与滑点实付、资金划转；同一时段的机会彼此相关，条数不等于独立样本。已评估不足 30 条时只显示条数，不显示任何百分比。"/>
+                </Expander>
+
+                <controls:StatusBanner Severity="Warning"
+                                       IsVisible="{Binding HasEvaluationFailures}"
+                                       Message="{Binding EvaluationFailureText}"/>
+
+                <controls:CardView Header="汇总">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource DefaultSpacing}">
+                            <TextBlock Grid.Column="0"
+                                       Classes="num-lg"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding Summary.HeadlineText}"/>
+                            <StackPanel Grid.Column="1"
+                                        Spacing="{StaticResource TinySpacing}"
+                                        VerticalAlignment="Center">
+                                <TextBlock Classes="body-sm"
+                                           TextWrapping="Wrap"
+                                           Text="{Binding Summary.HeadlineCaption}"/>
+                                <TextBlock Classes="caption"
+                                           Text="{Binding Summary.CountsText}"/>
+                                <TextBlock Classes="caption"
+                                           TextWrapping="Wrap"
+                                           Text="{Binding EarliestDueText}"
+                                           IsVisible="{Binding HasEarliestDue}"/>
+                            </StackPanel>
+                        </Grid>
+                        <controls:StatusTag Text="证据偏弱：区间较宽" Classes="warning"
+                                            IsVisible="{Binding Summary.IsEvidenceWeak}"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding Summary.CostCoverageText}"
+                                   IsVisible="{Binding Summary.CostCoverageText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding Summary.RealizationText}"
+                                   IsVisible="{Binding Summary.RealizationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                </controls:CardView>
+
+                <controls:CardView Header="{Binding EvaluatedHeader}">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="还没有已评估的记录：记录满 7 天后，打开或刷新本页时评估。"
+                                   IsVisible="{Binding !HasEvaluatedRows}"/>
+                        <ItemsControl ItemsSource="{Binding EvaluatedRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RadarRecordRow">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}"
+                                                Margin="{StaticResource SmallBottomMargin}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="{StaticResource BodySmFontSize}"
+                                                       FontWeight="{DynamicResource WeightTitle}"
+                                                       VerticalAlignment="Center"/>
+                                            <controls:StatusTag Text="{Binding StatusText}"
+                                                                Classes.success="{Binding CoversCost}"
+                                                                Classes.warning="{Binding IsWarning}"/>
+                                        </StackPanel>
+                                        <TextBlock Classes="caption" Text="{Binding WindowText}"/>
+                                        <TextBlock Classes="body-sm"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding ExpectedText}"/>
+                                        <TextBlock Classes="caption"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding ActualText}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </controls:CardView>
+
+                <controls:CardView Header="{Binding PendingHeader}">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Classes="caption"
+                                   Text="没有待评估的记录。"
+                                   IsVisible="{Binding !HasPendingRows}"/>
+                        <ItemsControl ItemsSource="{Binding PendingRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RadarRecordRow">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}"
+                                                Margin="{StaticResource SmallBottomMargin}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="{StaticResource BodySmFontSize}"
+                                                       FontWeight="{DynamicResource WeightTitle}"
+                                                       VerticalAlignment="Center"/>
+                                            <controls:StatusTag Text="{Binding StatusText}"/>
+                                        </StackPanel>
+                                        <TextBlock Classes="caption" Text="{Binding WindowText}"/>
+                                        <TextBlock Classes="body-sm"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding ExpectedText}"/>
+                                        <!-- MinWidth 归零：Fluent 的进度条自带 200 的最小宽度，卡片较窄时会撑出卡片 -->
+                                        <ProgressBar MinWidth="0"
+                                                     Minimum="0" Maximum="100"
+                                                     Value="{Binding ProgressPercent}"
+                                                     Height="{StaticResource ProgressBarHeight}"/>
+                                        <TextBlock Classes="caption"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding ProgressText}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </controls:CardView>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 首次加载、失败（含重试）与「还没有记录」；已有内容时刷新不遮挡 -->
+        <controls:StateOverlayView State="{Binding OverlayState}"
+                                   Message="{Binding OverlayMessage}"
+                                   RetryCommand="{Binding RetryCommand}"
+                                   RetryText="重新加载"/>
+    </Panel>
+</UserControl>

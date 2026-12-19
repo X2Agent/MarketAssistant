@@ -6,7 +6,6 @@ using MarketAssistant.DataProviders.AShare;
 using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace TestMarketAssistant.Application;
 
@@ -34,6 +33,7 @@ public class FavoriteServiceTest
         services.AddLogging();
         services.AddSingleton<IUserSettingService, UserSettingService>();
         services.AddTestMarketDataHttpClients();
+        services.AddTestChainTokenMarket();
         services.AddSingleton<MarketContext>();
         services.AddSingleton<CoinGeckoApiService>();
         services.AddSingleton<ICryptoAliasRegistry, CryptoAliasRegistry>();

@@ -297,6 +297,10 @@
                                    Classes="caption"
                                    TextWrapping="Wrap"
                                    IsVisible="{Binding HasAppliedCriteria}"/>
+                        <TextBlock Text="{Binding ScreeningDetailsText}"
+                                   Classes="caption"
+                                   TextWrapping="Wrap"
+                                   IsVisible="{Binding HasScreeningDetails}"/>
                     </StackPanel>
 
                     <!-- AI 研判：先看结论。置信度仅在有推荐时显示，
@@ -341,7 +345,7 @@
                     <!-- 0 推荐：默认占位结果里的建议文案是通用占位，不渲染，只给说明与返回入口 -->
                     <controls:CardView IsVisible="{Binding !HasRecommendations}">
                         <StackPanel Spacing="{StaticResource DefaultSpacing}" HorizontalAlignment="Center">
-                            <TextBlock Text="未筛出符合条件的标的"
+                            <TextBlock Text="{Binding EmptyResultTitle}"
                                        Classes="card-title"
                                        HorizontalAlignment="Center"/>
                             <TextBlock Text="可以放宽筛选条件，或换一种模式再试一次"

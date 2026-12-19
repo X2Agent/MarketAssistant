@@ -1,16 +1,16 @@
 using System.Globalization;
-using System.Text.Json;
 using MarketAssistant.Agents.MarketAnalysis.Models;
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.Applications.TrackRecord;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Services.Archive;
 
 /// <summary>
-/// 分析报告存档服务，使用 SQLite 持久化历史报告。
+/// 分析报告存档服务，使用 SQLite 持久化历史报告，并把每份报告拆成扁平信号写入 signals 旁表（战绩统计的数据基础）。
 /// </summary>
-public class ReportArchiveService(ILogger<ReportArchiveService> logger) : SqliteServiceBase(logger)
+/// <param name="dbPath">可选的数据库文件完整路径（为空时使用默认 AppData/market.db，供单元测试隔离使用）。</param>
+public partial class ReportArchiveService(ILogger<ReportArchiveService> logger, string? dbPath = null) : SqliteServiceBase(logger, dbPath)
 {
     /// <summary>
     /// 报告归档成功后触发（携带完整报告）。供评级变化告警等旁路消费，
@@ -19,16 +19,20 @@ public class ReportArchiveService(ILogger<ReportArchiveService> logger) : Sqlite
     public event Action<MarketAnalysisReport>? ReportSaved;
 
     /// <summary>
-    /// 保存分析报告。失败时抛出异常，调用方可据此决定是否回滚缓存等后续操作。
+    /// 保存分析报告。报告与它的信号行在同一事务里写入，要么都在要么都不在；
+    /// 失败时抛出异常，调用方可据此决定是否回滚缓存等后续操作。
     /// </summary>
     public async Task SaveAsync(MarketAnalysisReport report, CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(InitializeDatabaseAsync);
         await using var conn = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
         cmd.CommandText = """
             INSERT INTO reports (asset_code, market_type, rating, score, created_at, report_json)
             VALUES (@code, @market, @rating, @score, @time, @json)
+            RETURNING id
             """;
         cmd.Parameters.AddWithValue("@code", report.AssetSymbol);
         cmd.Parameters.AddWithValue("@market", report.MarketType.HasValue ? (int)report.MarketType.Value : DBNull.Value);
@@ -36,7 +40,9 @@ public class ReportArchiveService(ILogger<ReportArchiveService> logger) : Sqlite
         cmd.Parameters.AddWithValue("@score", report.CoordinatorResult.OverallScore);
         cmd.Parameters.AddWithValue("@time", report.CreatedAt.ToString("O"));
         cmd.Parameters.AddWithValue("@json", JsonSerializer.Serialize(report));
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        var reportId = (long)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+        await InsertSignalsAsync(conn, transaction, SignalFlattener.Flatten(report, reportId), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         ReportSaved?.Invoke(report);
     }
@@ -118,8 +124,30 @@ public class ReportArchiveService(ILogger<ReportArchiveService> logger) : Sqlite
                 created_at TEXT NOT NULL,
                 report_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS opinion_tracking (
+                report_id INTEGER PRIMARY KEY,
+                paused INTEGER NOT NULL DEFAULT 0
+            );
             CREATE INDEX IF NOT EXISTS idx_reports_asset ON reports(asset_code);
             CREATE INDEX IF NOT EXISTS idx_reports_time ON reports(created_at);
+            CREATE TABLE IF NOT EXISTS signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_id INTEGER NOT NULL,
+                asset_code TEXT NOT NULL,
+                market_type INTEGER,
+                created_at TEXT NOT NULL,
+                source TEXT NOT NULL,
+                rating INTEGER,
+                operation INTEGER,
+                confidence REAL,
+                horizon INTEGER,
+                report_horizon INTEGER NOT NULL,
+                target_low TEXT,
+                target_high TEXT,
+                stop_loss TEXT,
+                UNIQUE (report_id, source)
+            );
+            CREATE INDEX IF NOT EXISTS idx_signals_market ON signals(market_type, asset_code, created_at);
             """;
         await cmd.ExecuteNonQueryAsync();
 

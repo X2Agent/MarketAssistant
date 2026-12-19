@@ -4,6 +4,7 @@
         xmlns:infra="using:MarketAssistant.Infrastructure.Core"
         xmlns:views="using:MarketAssistant.Views.Components"
         xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
+        xmlns:coach="clr-namespace:Coachlight.Avalonia.Targeting;assembly=Coachlight.Avalonia"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1440" d:DesignHeight="900"
@@ -112,8 +113,8 @@
             <Setter Property="Background" Value="{DynamicResource SurfaceVariantBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="{StaticResource SegmentButtonPadding}"/>
-            <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}"/>
+        <Setter Property="Padding" Value="{StaticResource SegmentButtonPadding}"/>
+        <Setter Property="FontSize" Value="{StaticResource BodySmFontSize}"/>
             <Setter Property="FontWeight" Value="{DynamicResource WeightEmphasis}"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="CornerRadius" Value="{StaticResource TinyCornerRadius}"/>
@@ -143,7 +144,7 @@
                 <DockPanel>
 
                     <!-- 品牌区 -->
-                    <StackPanel DockPanel.Dock="Top" Classes="nav-header" Margin="{StaticResource NavHeaderPadding}" Spacing="{StaticResource LargeSpacing}">
+                    <StackPanel DockPanel.Dock="Top" Classes="nav-header" Margin="{StaticResource NavHeaderPadding}" Spacing="{StaticResource SmallSpacing}">
                         <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
                             <Border Width="{StaticResource AppLogoSize}"
                                     Height="{StaticResource AppLogoSize}"
@@ -162,8 +163,9 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- 市场切换：全页面恒显 -->
+                        <!-- 市场切换：全页面恒显，按钮直接显示当前市场名与切换图标 -->
                         <Button Classes="market-chip"
+                                coach:Coachmark.Id="MarketSwitch"
                                 HorizontalAlignment="Stretch"
                                 Command="{Binding ToggleMarketCommand}"
                                 AutomationProperties.Name="切换市场"
@@ -172,17 +174,17 @@
                                 <TextBlock Text="{Binding CurrentMarketText}" VerticalAlignment="Center"/>
                                 <PathIcon Name="MarketChipArrow"
                                           Data="{StaticResource SwapIcon}"
-                                          Width="{StaticResource MiniIconSize}"
-                                          Height="{StaticResource MiniIconSize}"
-                                          VerticalAlignment="Center"
-                                          Opacity="0.6"/>
+                                          Width="{StaticResource SmallIconSize}"
+                                          Height="{StaticResource SmallIconSize}"
+                                          VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
 
                     <!-- 底部：设置 / 关于。与上方导航之间靠留白分区，不画分隔线 -->
                     <StackPanel DockPanel.Dock="Bottom" Margin="{StaticResource NavFooterPadding}" Spacing="{StaticResource TinySpacing}">
-                        <ListBox ItemsSource="{Binding BottomNavigationItems}"
+                        <ListBox x:Name="BottomNavigationList"
+                                 ItemsSource="{Binding BottomNavigationItems}"
                                  SelectedItem="{Binding SelectedBottomNavigationItem}"
                                  Classes="nav-list plain-list"
                                  Background="Transparent"
@@ -209,7 +211,8 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Classes="nav-holder" Margin="{StaticResource NavHolderPadding}">
                             <TextBlock Classes="nav-group" Text="市场"/>
-                            <ListBox ItemsSource="{Binding MainNavigationItems}"
+                            <ListBox x:Name="MainNavigationList"
+                                     ItemsSource="{Binding MainNavigationItems}"
                                      SelectedItem="{Binding SelectedMainNavigationItem}"
                                      Classes="nav-list plain-list"
                                      Background="Transparent"

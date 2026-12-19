@@ -16,7 +16,7 @@ public sealed class CryptoPortfolioServiceFuturesTest
     {
         // 沿用 AISignalHardBoundaryTest 的部分模拟模式：构造依赖传 null，CallBase 走真实逻辑
         return new Mock<CryptoPortfolioService>(
-            exchangeClient, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance)
+            exchangeClient, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance)
         {
             CallBase = true
         };

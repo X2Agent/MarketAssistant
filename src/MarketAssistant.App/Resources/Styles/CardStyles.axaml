@@ -32,6 +32,10 @@
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Padding" Value="20,16"/>
         <Setter Property="BorderThickness" Value="0"/>
+        <!-- Expander 的模板不画壳上的 Background，只有内容区（ExpanderContent）取它；头部用 Fluent 默认的 80% 不透明底
+             （浅色是白，暗色是黑）：浅色下与白卡片几乎同色看不出来，暗色下却在 #161616 的卡片上盖出一条近黑的头部。
+             静止态让头部与内容区同用卡片色；悬停 / 按下见下方两条 -->
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
     </Style>
     <Style Selector="Expander.section-card /template/ Border#ExpanderContent">
         <Setter Property="BorderThickness" Value="0"/>

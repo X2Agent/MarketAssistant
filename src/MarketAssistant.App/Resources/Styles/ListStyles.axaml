@@ -65,6 +65,8 @@
         <Setter Property="BorderThickness" Value="0,0,0,1"/>
         <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}"/>
         <Setter Property="Padding" Value="12,10"/>
+        <!-- 列头之间的竖分隔线：与“去掉网格竖线”同理，列靠留白区分 -->
+        <Setter Property="SeparatorBrush" Value="Transparent"/>
     </Style>
     <Style Selector="DataGridRow">
         <Setter Property="Background" Value="Transparent"/>
@@ -72,6 +74,24 @@
     </Style>
     <Style Selector="DataGridRow:pointerover /template/ Rectangle#BackgroundRectangle">
         <Setter Property="Fill" Value="{DynamicResource HoverBackgroundBrush}"/>
+    </Style>
+    <!-- 选中行：浅色强调底，行内文字与状态标签保持可读（Fluent 默认是整行实色强调，深色文字压在上面看不清）。
+         主题按“悬停 / 焦点”各定义了一套选中色，所以四种组合都要覆盖 -->
+    <Style Selector="DataGridRow:selected /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Fill" Value="{DynamicResource SelectedBackgroundBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="DataGridRow:selected:pointerover /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Fill" Value="{DynamicResource SelectedBackgroundBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="DataGridRow:selected:focus /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Fill" Value="{DynamicResource SelectedBackgroundBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="DataGridRow:selected:pointerover:focus /template/ Rectangle#BackgroundRectangle">
+        <Setter Property="Fill" Value="{DynamicResource SelectedBackgroundBrush}"/>
+        <Setter Property="Opacity" Value="1"/>
     </Style>
 
 </Styles>

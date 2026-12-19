@@ -1,0 +1,600 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:views="using:MarketAssistant.Views.Components"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="820"
+             x:Class="MarketAssistant.Views.Pages.PredictionMarketsPageView"
+             x:Name="ParentPage"
+             x:DataType="vm:PredictionMarketsPageViewModel">
+
+    <UserControl.Styles>
+        <!-- 卡片表面：无边框，靠 CardBackground 与页面底色的色差分层 -->
+        <Style Selector="Border.sectionCard">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+            <Setter Property="BorderThickness" Value="{StaticResource NoBorderThickness}"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}"/>
+        </Style>
+        <Style Selector="ListBox.pick-list ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+        </Style>
+        <Style Selector="ListBox.pick-list ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SelectedBackgroundBrush}"/>
+        </Style>
+        <Style Selector="ListBox.pick-list ListBoxItem:selected TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.event-meta">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+        <!-- 行标题：模板内不能用本地字重（会被 body-sm 的类样式盖掉），统一走具名类 -->
+        <Style Selector="TextBlock.rowTitle">
+            <Setter Property="FontSize" Value="{StaticResource BodySmFontSize}"/>
+            <Setter Property="FontWeight" Value="{DynamicResource WeightEmphasis}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <!-- 详情区唯一的大号数值焦点（Display 32，等宽） -->
+        <Style Selector="TextBlock.heroValue">
+            <Setter Property="FontFamily" Value="{StaticResource DataFontFamily}"/>
+            <Setter Property="FontSize" Value="{StaticResource DisplayFontSize}"/>
+            <Setter Property="LineHeight" Value="{StaticResource DisplayLineHeight}"/>
+            <Setter Property="FontWeight" Value="{DynamicResource WeightNumber}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <!-- 表头：辅助说明档，靠字重区分层级 -->
+        <Style Selector="TextBlock.columnHeader">
+            <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- 表格数值：等宽小号，右对齐 -->
+        <Style Selector="TextBlock.cellValue">
+            <Setter Property="FontFamily" Value="{StaticResource DataFontFamily}"/>
+            <Setter Property="FontSize" Value="{StaticResource CaptionFontSize}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+        </Style>
+        <!-- 盘口深度条：只做背景提示，不抢数字 -->
+        <Style Selector="ProgressBar.depthBar">
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="CornerRadius" Value="{StaticResource TinyCornerRadius}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- 候选市场列表的概率条：中性色，强调色只留给 Hero 图表与主操作 -->
+        <Style Selector="ProgressBar.quietBar">
+            <Setter Property="Height" Value="{StaticResource ProgressBarHeight}"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <UserControl.KeyBindings>
+        <!-- 没有刷新按钮后，键盘仍可直接刷新列表 -->
+        <KeyBinding Gesture="F5" Command="{Binding SearchEventsCommand}"/>
+    </UserControl.KeyBindings>
+
+    <Grid ColumnDefinitions="340,*" ColumnSpacing="{StaticResource DefaultSpacing}"
+          Margin="{StaticResource PagePadding}">
+
+        <!-- 左栏：事件列表。不设标题行与刷新按钮；列表下拉刷新（鼠标按住向下拖动） -->
+        <Border Grid.Column="0" Classes="sectionCard" ClipToBounds="True">
+            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                <TextBox Grid.Row="0" Margin="20,20,20,8"
+                         PlaceholderText="搜索事件，例如 Fed、election"
+                         Text="{Binding SearchQuery, Mode=TwoWay}"
+                         KeyDown="OnSearchKeyDown"/>
+                <Border Grid.Row="1"
+                        Margin="20,0,20,8"
+                        Background="{DynamicResource SurfaceVariantBrush}"
+                        CornerRadius="{StaticResource SmallCornerRadius}"
+                        Padding="{StaticResource TinyPadding}"
+                        IsVisible="{Binding HasCategories}">
+                    <!-- 分类单行横向滚动：筛选条在空间紧张时应横向滚动，不挤占列表高度；右侧露出的半个分类即滚动提示 -->
+                    <ScrollViewer x:Name="CategoryScroller"
+                                  HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Categories}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PredictionCategoryRow">
+                                    <Button Classes="period-button"
+                                            Content="{Binding Label}"
+                                            Classes.selected="{Binding IsSelected}"
+                                            Command="{Binding #ParentPage.((vm:PredictionMarketsPageViewModel)DataContext).SelectCategoryCommand}"
+                                            CommandParameter="{Binding}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+                <TextBlock Grid.Row="2" Text="{Binding SourceSubtitle}" Classes="caption"
+                           TextWrapping="Wrap" Margin="20,0,20,8"/>
+                <!-- 列表始终可见：刷新指示器叠在列表上方，列表若被隐藏，指示器会随之消失 -->
+                <RefreshContainer Grid.Row="3" IsMouseEnabled="True" RefreshRequested="OnRefreshRequested">
+                    <RefreshContainer.Visualizer>
+                        <!-- 默认指示器区域自带底色，改为透明只保留旋转箭头；自定义指示器的高度需自行给出 -->
+                        <RefreshVisualizer Height="100" Background="Transparent"/>
+                    </RefreshContainer.Visualizer>
+                    <ListBox x:Name="EventsList" ItemsSource="{Binding Events}"
+                             Classes="pick-list"
+                             Background="Transparent" BorderThickness="0"
+                             SelectionMode="Single" SelectionChanged="OnEventSelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PredictionEventRow">
+                                <StackPanel Spacing="{StaticResource TinySpacing}">
+                                    <TextBlock Text="{Binding Title}" Classes="rowTitle"
+                                               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Metadata}" Classes="caption event-meta"/>
+                                    <TextBlock Text="{Binding EndDateText}" Classes="caption"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </RefreshContainer>
+                <StackPanel Grid.Row="3"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="{StaticResource SmallSpacing}"
+                            IsVisible="{Binding IsInitialLoading}">
+                    <controls:LoadingDots HorizontalAlignment="Center"/>
+                    <TextBlock Text="正在加载..." Classes="caption" HorizontalAlignment="Center"/>
+                </StackPanel>
+                <controls:StateOverlayView Grid.Row="3"
+                                            State="{Binding OverlayState}"
+                                            Message="{Binding OverlayMessage}"
+                                            RetryCommand="{Binding RetryCommand}"
+                                            ShowLoading="False"/>
+            </Grid>
+        </Border>
+
+        <!-- 右栏：事件详情 -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <Grid>
+                <controls:StateOverlayView State="{Binding Detail.OverlayState}"
+                                            Message="{Binding Detail.OverlayMessage}"
+                                            ShowLoading="False"
+                                            IsVisible="{Binding Detail.HasDetailContent, Converter={x:Static BoolConverters.Not}}"/>
+
+                <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                            IsVisible="{Binding Detail.HasDetailContent}">
+
+                    <!-- 1. 事件头：只放标题、一行元信息与规则折叠，不堆标签 -->
+                    <controls:CardView>
+                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Text="{Binding Detail.Event.Title}" Classes="title" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Detail.EventMeta}" Classes="caption" TextWrapping="Wrap"/>
+                            <Expander Classes="inline" Header="查看完整规则"
+                                      IsVisible="{Binding Detail.HasDescription}">
+                                <TextBlock Text="{Binding Detail.DescriptionText}" Classes="body-sm"
+                                           TextWrapping="Wrap" MaxWidth="900"/>
+                            </Expander>
+                        </StackPanel>
+                    </controls:CardView>
+
+                    <!-- 2. AI：结论先行，紧随事件头；按钮挂在标题行，结果区展示当前一项 -->
+                    <controls:CardView>
+                        <controls:CardView.Header>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="AI 决策分析" Classes="card-title"
+                                           VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Classes="btn-primary" Content="分析当前 outcome"
+                                            Command="{Binding Detail.AnalyzeOutcomeCommand}"
+                                            IsEnabled="{Binding !Detail.IsAnalysisLoading}"
+                                            Margin="{StaticResource SmallRightMargin}"/>
+                                    <Button Classes="btn-secondary" Content="扫描整个事件"
+                                            Command="{Binding Detail.ScanEventCommand}"
+                                            IsEnabled="{Binding !Detail.IsScanLoading}"
+                                            Margin="{StaticResource SmallRightMargin}"/>
+                                    <Button Classes="btn-secondary" Content="AI 对话"
+                                            Command="{Binding ToggleChatSidebarCommand}"/>
+                                </StackPanel>
+                            </Grid>
+                        </controls:CardView.Header>
+                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Text="AI 基于只读工具给出研究性判断，不构成投资建议。"
+                                       Classes="caption" TextWrapping="Wrap"/>
+
+                            <!-- 历史战绩：每次分析与扫描都会记录，市场结算后核对；口径见 docs/backtest-metrics.md 第八节 -->
+                            <StackPanel Spacing="{StaticResource TinySpacing}" IsVisible="{Binding HasRecordHistory}">
+                                <TextBlock Text="{Binding RecordSummary.CountsText}" Classes="caption" TextWrapping="Wrap"/>
+                                <Expander Classes="inline" Header="查看历史校准（方向命中、Brier 与市场对比、按边际分档）">
+                                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                                        <TextBlock Text="单 outcome 分析" Classes="caption"/>
+                                        <TextBlock Text="{Binding RecordSummary.OutcomeAnalysis.DetailText}" Classes="body-sm"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding RecordSummary.OutcomeAnalysis.BucketsText}" Classes="caption"
+                                                   TextWrapping="Wrap"
+                                                   IsVisible="{Binding RecordSummary.OutcomeAnalysis.BucketsText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        <TextBlock Text="事件扫描（每个市场只评估第一个 outcome）" Classes="caption"/>
+                                        <TextBlock Text="{Binding RecordSummary.EventScan.DetailText}" Classes="body-sm"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding RecordSummary.EventScan.BucketsText}" Classes="caption"
+                                                   TextWrapping="Wrap"
+                                                   IsVisible="{Binding RecordSummary.EventScan.BucketsText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+
+                            <!-- 快捷提问：助手已知当前事件 / 市场 / outcome，不必复述标识 -->
+                            <ItemsControl ItemsSource="{Binding QuickQuestions}"
+                                          IsVisible="{Binding HasQuickQuestions}"
+                                          ClipToBounds="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Button Classes="btn-ghost btn-sm" Content="{Binding}"
+                                                Margin="{StaticResource SmallCardGridMargin}"
+                                                Command="{Binding #ParentPage.((vm:PredictionMarketsPageViewModel)DataContext).AskQuickQuestionCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- 事件级扫描结果：按边际绝对值降序 -->
+                            <TextBlock Text="正在扫描事件下的全部候选市场…" Classes="caption"
+                                       IsVisible="{Binding Detail.IsScanLoading}"/>
+                            <TextBlock Text="{Binding Detail.ScanError}" Classes="caption"
+                                       Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                                       IsVisible="{Binding Detail.HasScanError}"/>
+                            <StackPanel Spacing="{StaticResource TinySpacing}"
+                                        IsVisible="{Binding Detail.HasScanResult}">
+                                <TextBlock Text="{Binding Detail.ScanSummaryText}" Classes="body-sm" TextWrapping="Wrap"/>
+                                <Grid ColumnDefinitions="*,70,70,90,70" ColumnSpacing="{StaticResource SmallSpacing}">
+                                    <TextBlock Grid.Column="0" Text="市场" Classes="columnHeader"/>
+                                    <TextBlock Grid.Column="1" Text="隐含" Classes="columnHeader" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="2" Text="AI 合理" Classes="columnHeader" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="3" Text="边际" Classes="columnHeader" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="4" Text="结论" Classes="columnHeader" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding Detail.ScanRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PredictionScanRow">
+                                            <StackPanel Spacing="2" Margin="{StaticResource TinyVerticalMargin}">
+                                                <Grid ColumnDefinitions="*,70,70,90,70" ColumnSpacing="{StaticResource SmallSpacing}">
+                                                    <TextBlock Grid.Column="0" Text="{Binding Question}" Classes="body-sm"
+                                                               TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding ImpliedText}" Classes="cellValue"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding FairText}" Classes="cellValue"/>
+                                                    <TextBlock Grid.Column="3" Text="{Binding EdgeText}" Classes="cellValue"/>
+                                                    <controls:StatusTag Grid.Column="4" Text="{Binding VerdictText}"
+                                                                        HorizontalAlignment="Right"
+                                                                        Classes.bullish="{Binding IsUndervalued}"
+                                                                        Classes.bearish="{Binding IsOvervalued}"
+                                                                        Classes.success="{Binding IsFair}"
+                                                                        Classes.warning="{Binding IsInsufficientData}"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Note}" Classes="caption" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- 单 outcome 深度分析：只留结论、三指标与建议，其余折叠 -->
+                            <TextBlock Text="正在分析当前 outcome…" Classes="caption"
+                                       IsVisible="{Binding Detail.IsAnalysisLoading}"/>
+                            <TextBlock Text="{Binding Detail.AnalysisError}" Classes="caption"
+                                       Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                                       IsVisible="{Binding Detail.HasAnalysisError}"/>
+                            <StackPanel Spacing="{StaticResource SmallSpacing}"
+                                        IsVisible="{Binding Detail.HasAnalysisResult}">
+                                <WrapPanel Orientation="Horizontal" ItemHeight="24">
+                                    <controls:StatusTag Text="{Binding Detail.AnalysisVerdictText}"
+                                                        Classes.bullish="{Binding Detail.IsAnalysisUndervalued}"
+                                                        Classes.bearish="{Binding Detail.IsAnalysisOvervalued}"
+                                                        Classes.success="{Binding Detail.IsAnalysisFair}"
+                                                        Classes.warning="{Binding Detail.IsAnalysisInsufficient}"
+                                                        Margin="{StaticResource SmallRightMargin}"/>
+                                    <TextBlock Text="{Binding Detail.AnalysisConfidenceText}" Classes="num-sm"
+                                               VerticalAlignment="Center"/>
+                                </WrapPanel>
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="{StaticResource SmallSpacing}">
+                                    <StackPanel Grid.Column="0" Spacing="2">
+                                        <TextBlock Text="市场隐含概率" Classes="caption"/>
+                                        <TextBlock Text="{Binding Detail.AnalysisMarketProbabilityText}" Classes="num"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="AI 合理概率" Classes="caption"/>
+                                        <TextBlock Text="{Binding Detail.AnalysisFairProbabilityText}" Classes="num"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="2">
+                                        <TextBlock Text="边际" Classes="caption"/>
+                                        <TextBlock Text="{Binding Detail.AnalysisEdgeText}" Classes="num"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding Detail.AnalysisRecommendation}" Classes="body-sm" TextWrapping="Wrap"/>
+                                <Expander Classes="inline" Header="查看推理依据（驱动 / 风险 / 数据缺口 / 评估）">
+                                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                                        <TextBlock Text="关键驱动" Classes="caption"/>
+                                        <ItemsControl ItemsSource="{Binding Detail.AnalysisKeyDrivers}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <TextBlock Text="{Binding}" Classes="caption" TextWrapping="Wrap"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="主要风险" Classes="caption"/>
+                                        <ItemsControl ItemsSource="{Binding Detail.AnalysisRisks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <TextBlock Text="{Binding}" Classes="caption" TextWrapping="Wrap"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="数据缺口" Classes="caption"
+                                                   IsVisible="{Binding Detail.HasAnalysisDataGaps}"/>
+                                        <ItemsControl ItemsSource="{Binding Detail.AnalysisDataGaps}"
+                                                      IsVisible="{Binding Detail.HasAnalysisDataGaps}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="x:String">
+                                                    <TextBlock Text="{Binding}" Classes="caption" TextWrapping="Wrap"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding Detail.AnalysisReasoningSummary}" Classes="body-sm" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Detail.AnalysisResolutionAssessment}" Classes="caption" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Detail.AnalysisLiquidityAssessment}" Classes="caption" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </StackPanel>
+                    </controls:CardView>
+
+                    <!-- 3. Hero：当前选中市场 + outcome 切换 + 大号概率 + 概率历史图 -->
+                    <controls:CardView>
+                        <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding Detail.SelectedMarketTitle}" Classes="card-title"
+                                               TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Detail.SelectedMarketQuestion}" Classes="caption"
+                                               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                               IsVisible="{Binding Detail.HasSelectedMarketQuestion}"/>
+                                </StackPanel>
+                                <ListBox Grid.Column="1" ItemsSource="{Binding Detail.Outcomes}"
+                                         Classes="pick-list"
+                                         SelectedItem="{Binding Detail.SelectedOutcome, Mode=TwoWay}"
+                                         Background="Transparent" BorderThickness="0"
+                                         VerticalAlignment="Top">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}"/>
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PredictionOutcomeRow">
+                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
+                                                <TextBlock Text="{Binding Name}" Classes="caption" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding ProbabilityText}" Classes="num" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource LargeSpacing}">
+                                <!-- 唯一的大号数值焦点 -->
+                                <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}"
+                                            MinWidth="150" VerticalAlignment="Center">
+                                    <TextBlock Text="隐含概率" Classes="caption"/>
+                                    <TextBlock Text="{Binding Detail.SelectedOutcomeProbabilityText}"
+                                               Classes="heroValue"/>
+                                    <TextBlock Text="{Binding Detail.HistoryChangeText}" Classes="caption"
+                                               IsVisible="{Binding Detail.HasHistory}"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource SmallSpacing}">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Grid.Column="0" Text="概率历史" Classes="caption"
+                                                   VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <Button Classes="period-button" Content="1 天"
+                                                    Classes.selected="{Binding Detail.IsOneDayHistory}"
+                                                    Command="{Binding Detail.SetHistoryDaysCommand}">
+                                                <Button.CommandParameter>
+                                                    <x:Int32>1</x:Int32>
+                                                </Button.CommandParameter>
+                                            </Button>
+                                            <Button Classes="period-button" Content="7 天"
+                                                    Classes.selected="{Binding Detail.IsSevenDayHistory}"
+                                                    Command="{Binding Detail.SetHistoryDaysCommand}">
+                                                <Button.CommandParameter>
+                                                    <x:Int32>7</x:Int32>
+                                                </Button.CommandParameter>
+                                            </Button>
+                                            <Button Classes="period-button" Content="30 天"
+                                                    Classes.selected="{Binding Detail.IsThirtyDayHistory}"
+                                                    Command="{Binding Detail.SetHistoryDaysCommand}">
+                                                <Button.CommandParameter>
+                                                    <x:Int32>30</x:Int32>
+                                                </Button.CommandParameter>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Detail.HistoryMessage}" Classes="caption"
+                                               TextWrapping="Wrap"
+                                               IsVisible="{Binding Detail.HistoryMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                    <controls:ProbabilityChartView Height="170"
+                                                                   IsVisible="{Binding Detail.HasHistory}"
+                                                                   Values="{Binding Detail.HistoryValues}"
+                                                                   LineBrush="{DynamicResource AccentBrush}"
+                                                                   GridBrush="{DynamicResource DividerBrush}"
+                                                                   LabelBrush="{DynamicResource TextSecondaryBrush}"
+                                                                   LabelFontSize="{StaticResource CaptionFontSize}"
+                                                                   LabelFontFamily="{StaticResource DataFontFamily}"/>
+                                    <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding Detail.HasHistory}">
+                                        <TextBlock Grid.Column="0" Text="{Binding Detail.HistoryStartText}" Classes="caption"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Detail.HistoryEndText}" Classes="caption"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </controls:CardView>
+
+                    <!-- 4. 候选市场：两列紧凑布局，默认只展示前 8 条，可展开全部 -->
+                    <controls:CardView>
+                        <controls:CardView.Header>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="候选市场" Classes="card-title"
+                                           VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Classes="btn-ghost btn-sm"
+                                        Content="{Binding Detail.MarketListToggleText}"
+                                        Command="{Binding Detail.ToggleMarketListCommand}"
+                                        IsVisible="{Binding Detail.HasHiddenMarkets}"/>
+                            </Grid>
+                        </controls:CardView.Header>
+                        <ListBox ItemsSource="{Binding Detail.VisibleMarkets}"
+                                 Classes="pick-list"
+                                 SelectedItem="{Binding Detail.SelectedMarket, Mode=TwoWay}"
+                                 Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PredictionMarketRow">
+                                    <StackPanel Spacing="4" Margin="0,0,12,8">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SmallSpacing}">
+                                            <TextBlock Grid.Column="0" Text="{Binding Title}" Classes="rowTitle"
+                                                       MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding Question}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding ImpliedText}" Classes="num"/>
+                                        </Grid>
+                                        <ProgressBar Classes="quietBar" Value="{Binding ImpliedPercent}"/>
+                                        <controls:StatusTag Text="{Binding Status}"
+                                                            IsVisible="{Binding NeedsStatusTag}"
+                                                            Classes.warning="{Binding IsNotAcceptingOrders}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </controls:CardView>
+
+                    <!-- 5. 订单簿与结算风险并排，各占一列 -->
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource DefaultSpacing}">
+                        <controls:CardView Grid.Column="0" Header="订单簿">
+                            <StackPanel Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Text="{Binding Detail.BookSummary}" Classes="caption" TextWrapping="Wrap"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource DefaultSpacing}">
+                                    <StackPanel Grid.Column="0" Spacing="2">
+                                        <TextBlock Text="买盘" Classes="columnHeader"/>
+                                        <TextBlock Text="暂无买盘" Classes="caption"
+                                                   IsVisible="{Binding Detail.HasBids, Converter={x:Static BoolConverters.Not}}"/>
+                                        <ItemsControl ItemsSource="{Binding Detail.Bids}"
+                                                      IsVisible="{Binding Detail.HasBids}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PredictionPriceLevelRow">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <ProgressBar Grid.ColumnSpan="2" Classes="depthBar"
+                                                                     Value="{Binding DepthPercent}"
+                                                                     Foreground="{DynamicResource BearishTagBackgroundBrush}"/>
+                                                        <TextBlock Grid.Column="0" Text="{Binding PriceText}" Classes="cellValue"
+                                                                   HorizontalAlignment="Left"
+                                                                   Foreground="{DynamicResource SuccessBrush}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Size, StringFormat='{}{0:N0}'}" Classes="cellValue"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="卖盘" Classes="columnHeader"/>
+                                        <TextBlock Text="暂无卖盘" Classes="caption"
+                                                   IsVisible="{Binding Detail.HasAsks, Converter={x:Static BoolConverters.Not}}"/>
+                                        <ItemsControl ItemsSource="{Binding Detail.Asks}"
+                                                      IsVisible="{Binding Detail.HasAsks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PredictionPriceLevelRow">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <ProgressBar Grid.ColumnSpan="2" Classes="depthBar"
+                                                                     Value="{Binding DepthPercent}"
+                                                                     Foreground="{DynamicResource BullishTagBackgroundBrush}"/>
+                                                        <TextBlock Grid.Column="0" Text="{Binding PriceText}" Classes="cellValue"
+                                                                   HorizontalAlignment="Left"
+                                                                   Foreground="{DynamicResource ErrorBrush}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Size, StringFormat='{}{0:N0}'}" Classes="cellValue"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </controls:CardView>
+
+                        <controls:CardView Grid.Column="1" Header="结算与风险">
+                            <StackPanel Spacing="{StaticResource SmallSpacing}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SmallSpacing}">
+                                    <controls:StatusTag Grid.Column="0" Text="{Binding Detail.ResolutionText}" Classes="info"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Detail.PayoutText}" Classes="caption"
+                                               TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Detail.ResolutionSourceText}" Classes="caption"
+                                           TextWrapping="Wrap"/>
+
+                                <!-- 结算风险预检：只看市场字段，不调用模型 -->
+                                <ItemsControl ItemsSource="{Binding Detail.RiskRows}"
+                                              IsVisible="{Binding Detail.HasRisks}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PredictionRiskRow">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SmallSpacing}"
+                                                  Margin="{StaticResource TinyVerticalMargin}">
+                                                <controls:StatusTag Grid.Column="0" Text="{Binding Title}"
+                                                                    Classes.warning="{Binding IsWarning}"
+                                                                    Classes.danger="{Binding IsDanger}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="caption"
+                                                           TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="未发现明显的结算规则风险" Classes="caption"
+                                           IsVisible="{Binding Detail.HasNoRisks}"/>
+                            </StackPanel>
+                        </controls:CardView>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- 助手抽屉：贴右浮出，叠在详情之上 -->
+        <Border Grid.ColumnSpan="2"
+                IsVisible="{Binding IsChatSidebarVisible}"
+                Background="{DynamicResource DarkOverlayBrush}"
+                ZIndex="1001"
+                Tapped="OnChatDrawerScrimTapped"/>
+
+        <Border Grid.ColumnSpan="2"
+                IsVisible="{Binding IsChatSidebarVisible}"
+                HorizontalAlignment="Right"
+                Width="{StaticResource ChatDrawerWidth}"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderThickness="{StaticResource NoBorderThickness}"
+                CornerRadius="{StaticResource ChatDrawerCornerRadius}"
+                BoxShadow="{StaticResource ShadowOverlay}"
+                ClipToBounds="True"
+                ZIndex="1002">
+            <ContentControl Content="{Binding ChatSidebarViewModel}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:ChatSidebarViewModel">
+                        <views:ChatSidebarView DataContext="{Binding}"
+                                              CloseCommand="{Binding #ParentPage.((vm:PredictionMarketsPageViewModel)DataContext).ToggleChatSidebarCommand}"/>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </Border>
+    </Grid>
+</UserControl>

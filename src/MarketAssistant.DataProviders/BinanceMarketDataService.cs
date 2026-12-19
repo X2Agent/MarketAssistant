@@ -1,4 +1,3 @@
-using MarketAssistant.Infrastructure.Core;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using System.Net;
@@ -29,6 +28,8 @@ public sealed class BinanceMarketDataService(
     /// 交易所信息缓存键
     /// </summary>
     private const string ExchangeInfoCacheKey = "BinanceExchangeInfo";
+
+    private const string FundingIntervalCacheKey = "BinanceFundingIntervalHours";
 
     /// <summary>
     /// 交易所信息回源闸门：冷启动并发首调只放一个请求出去（exchangeInfo weight=20），其余等结果共享缓存
@@ -365,6 +366,23 @@ public sealed class BinanceMarketDataService(
 
         return await GetAndDeserializeAsync<List<BinanceFundingRateResponse>>("BinanceFutures", url, cancellationToken, BinanceJsonSerializerOptions) ?? [];
     }
+
+    /// <summary>
+    /// 各合约的权威结算周期（小时）：来自 <c>fundingInfo</c>，只含调整过周期或费率上下限的合约，没有列出的合约取不到（调用方自行推算）。
+    /// 全市场一次请求（权重 0），缓存 1 小时：结算周期极少变动。
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, int>> GetFundingIntervalHoursAsync(CancellationToken cancellationToken = default)
+        => (await _memoryCache.GetOrCreateAsync(FundingIntervalCacheKey, async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1);
+            _logger.LogDebug("调用币安期货资金费率信息API");
+
+            var items = await GetAndDeserializeAsync<List<BinanceFundingInfoResponse>>(
+                "BinanceFutures", "/fapi/v1/fundingInfo", cancellationToken, BinanceJsonSerializerOptions) ?? [];
+            return (IReadOnlyDictionary<string, int>)items
+                .Where(item => item.FundingIntervalHours > 0)
+                .ToDictionary(item => item.Symbol, item => item.FundingIntervalHours, StringComparer.Ordinal);
+        }))!;
 
     /// <param name="endpoint">统计端点（枚举白名单，杜绝路径拼接）</param>
     public async Task<List<BinanceLongShortRatioResponse>> GetLongShortRatioAsync(

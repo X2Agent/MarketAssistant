@@ -51,12 +51,24 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// 当前市场类型显示文本
     /// </summary>
-    public string CurrentMarketText => _marketContext.CurrentMarket == MarketType.AShare ? "A股市场" : "虚拟币市场";
+    public string CurrentMarketText => _marketContext.CurrentMarket switch
+    {
+        MarketType.AShare => "A股市场",
+        MarketType.Crypto => "虚拟币市场",
+        MarketType.Prediction => "预测市场",
+        _ => string.Empty
+    };
 
     /// <summary>
     /// 当前市场简短名称（导航栏切换芯片用，72px 轨道内完整显示）
     /// </summary>
-    public string CurrentMarketShortText => _marketContext.CurrentMarket == MarketType.AShare ? "A股" : "虚拟币";
+    public string CurrentMarketShortText => _marketContext.CurrentMarket switch
+    {
+        MarketType.AShare => "A股",
+        MarketType.Crypto => "虚拟币",
+        MarketType.Prediction => "预测",
+        _ => string.Empty
+    };
 
     /// <summary>
     /// 当前是否为 A 股市场（用于顶栏分段切换器视觉状态）
@@ -67,6 +79,8 @@ public partial class MainWindowViewModel : ViewModelBase
     /// 当前是否为虚拟币市场（用于顶栏分段切换器视觉状态）
     /// </summary>
     public bool IsCryptoMarket => _marketContext.CurrentMarket == MarketType.Crypto;
+
+    public bool IsPredictionMarket => _marketContext.CurrentMarket == MarketType.Prediction;
 
     public MainWindowViewModel(
         IPageViewModelFactory pageViewModelFactory,
@@ -110,7 +124,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         try
         {
-            UnreadAlertCount = await _alertCenterService.GetUnreadCountAsync();
+            UnreadAlertCount = await _alertCenterService.GetUnreadCountAsync(_marketContext.CurrentMarket);
         }
         catch (Exception ex)
         {
@@ -129,6 +143,7 @@ public partial class MainWindowViewModel : ViewModelBase
         OnPropertyChanged(nameof(CurrentMarketShortText));
         OnPropertyChanged(nameof(IsAShareMarket));
         OnPropertyChanged(nameof(IsCryptoMarket));
+        OnPropertyChanged(nameof(IsPredictionMarket));
         RebuildNavigationItems();
 
         // 导航集合重建后徽标状态被重置，按当前未读数回填
@@ -143,29 +158,53 @@ public partial class MainWindowViewModel : ViewModelBase
             MainNavigationItems.Clear();
             BottomNavigationItems.Clear();
 
-            MainNavigationItems.Add(new NavigationItemViewModel("首页", "avares://MarketAssistant/Assets/Images/tab_home.svg", "avares://MarketAssistant/Assets/Images/tab_home_on.svg", () => _pageViewModelFactory.Create<HomePageViewModel>()));
-            MainNavigationItems.Add(new NavigationItemViewModel("自选", "avares://MarketAssistant/Assets/Images/tab_favorites.svg", "avares://MarketAssistant/Assets/Images/tab_favorites_on.svg", () => _pageViewModelFactory.Create<FavoritesPageViewModel>()));
-            MainNavigationItems.Add(new NavigationItemViewModel("告警", "avares://MarketAssistant/Assets/Images/tab_alert.svg", "avares://MarketAssistant/Assets/Images/tab_alert_on.svg", () => _pageViewModelFactory.Create<PriceAlertPageViewModel>()));
-            // Title 是根导航标识（切换市场时按它回定位），Label 才随市场变化：
-            // 页面本身已有 Crypto → 选币 的完整文案与工作流分支，导航文案必须跟上，否则虚拟币市场仍显示「AI选股」。
-            MainNavigationItems.Add(new NavigationItemViewModel(
-                "AI选股",
-                "avares://MarketAssistant/Assets/Images/tab_analysis.svg",
-                "avares://MarketAssistant/Assets/Images/tab_analysis_on.svg",
-                () => _pageViewModelFactory.Create<AssetSelectionPageViewModel>(),
-                label: _marketContext.CurrentMarket == MarketType.Crypto ? "AI选币" : "AI选股"));
-            // 交易入口跟随市场能力：虚拟币等支持交易的市场可见，A 股不可见
-            if (IsTradingVisible())
+            if (IsPredictionMarket)
             {
-                MainNavigationItems.Add(new NavigationItemViewModel("交易", "avares://MarketAssistant/Assets/Images/tab_trading.svg", "avares://MarketAssistant/Assets/Images/tab_trading_on.svg", () => _pageViewModelFactory.Create<TradingPageViewModel>()));
+                MainNavigationItems.Add(new NavigationItemViewModel(
+                    MainNavigationKeys.Prediction,
+                    "预测市场",
+                    "avares://MarketAssistant/Assets/Images/tab_analysis.svg",
+                    "avares://MarketAssistant/Assets/Images/tab_analysis_on.svg",
+                    () => _pageViewModelFactory.Create<PredictionMarketsPageViewModel>()));
+            }
+            else
+            {
+                MainNavigationItems.Add(new NavigationItemViewModel(MainNavigationKeys.Home, "首页", "avares://MarketAssistant/Assets/Images/tab_home.svg", "avares://MarketAssistant/Assets/Images/tab_home_on.svg", () => _pageViewModelFactory.Create<HomePageViewModel>()));
+            }
+            if (!IsPredictionMarket)
+            {
+                MainNavigationItems.Add(new NavigationItemViewModel("Favorites", "自选", "avares://MarketAssistant/Assets/Images/tab_favorites.svg", "avares://MarketAssistant/Assets/Images/tab_favorites_on.svg", () => _pageViewModelFactory.Create<FavoritesPageViewModel>()));
+                var isCryptoMarket = IsCryptoMarket;
+                // 交易台（资产总览、套利雷达、策略运行）只在虚拟币市场可达：A 股没有交易能力也没有资产数据来源，
+                // 预测市场是公共只读数据。Title 是根导航标识（切换市场时按它回定位）；
+                // A 股没有该项，停留在交易台时切换市场会自动回退首页（见 SwitchToMarket）。
+                if (isCryptoMarket)
+                {
+                    MainNavigationItems.Add(new NavigationItemViewModel(
+                        MainNavigationKeys.Trading,
+                        "交易台",
+                        "avares://MarketAssistant/Assets/Images/tab_trading.svg",
+                        "avares://MarketAssistant/Assets/Images/tab_trading_on.svg",
+                        () => _pageViewModelFactory.Create<TradingDeskPageViewModel>()));
+                }
+                MainNavigationItems.Add(new NavigationItemViewModel(MainNavigationKeys.Alert, "告警", "avares://MarketAssistant/Assets/Images/tab_alert.svg", "avares://MarketAssistant/Assets/Images/tab_alert_on.svg", () => _pageViewModelFactory.Create<PriceAlertPageViewModel>()));
+                // Title 是根导航标识（切换市场时按它回定位），Label 才随市场变化：
+                // 页面本身已有 Crypto → 选币 的完整文案与工作流分支，导航文案必须跟上，否则虚拟币市场仍显示「AI选股」。
+                MainNavigationItems.Add(new NavigationItemViewModel(
+                    MainNavigationKeys.AssetSelection,
+                    "AI选股",
+                    "avares://MarketAssistant/Assets/Images/tab_analysis.svg",
+                    "avares://MarketAssistant/Assets/Images/tab_analysis_on.svg",
+                    () => _pageViewModelFactory.Create<AssetSelectionPageViewModel>(),
+                    label: isCryptoMarket ? "AI选币" : "AI选股"));
             }
 
             // 底部固定：设置 / 关于（对齐原型 sidebar nav-bot）
-            BottomNavigationItems.Add(new NavigationItemViewModel("设置", "avares://MarketAssistant/Assets/Images/tab_settings.svg", "avares://MarketAssistant/Assets/Images/tab_settings_on.svg", () => _pageViewModelFactory.Create<SettingsPageViewModel>()));
-            BottomNavigationItems.Add(new NavigationItemViewModel("关于", "avares://MarketAssistant/Assets/Images/tab_about.svg", "avares://MarketAssistant/Assets/Images/tab_about_on.svg", () => _pageViewModelFactory.Create<AboutPageViewModel>()));
+            BottomNavigationItems.Add(new NavigationItemViewModel(MainNavigationKeys.Settings, "设置", "avares://MarketAssistant/Assets/Images/tab_settings.svg", "avares://MarketAssistant/Assets/Images/tab_settings_on.svg", () => _pageViewModelFactory.Create<SettingsPageViewModel>()));
+            BottomNavigationItems.Add(new NavigationItemViewModel("About", "关于", "avares://MarketAssistant/Assets/Images/tab_about.svg", "avares://MarketAssistant/Assets/Images/tab_about_on.svg", () => _pageViewModelFactory.Create<AboutPageViewModel>()));
 #if DEBUG
             // 仅 Debug 构建：分析师卡片预览页（示例回复经真实解析器链渲染），Release 不出现该入口
-            BottomNavigationItems.Add(new NavigationItemViewModel("卡片预览", "avares://MarketAssistant/Assets/Images/tab_analysis.svg", "avares://MarketAssistant/Assets/Images/tab_analysis_on.svg", () => _pageViewModelFactory.Create<Demo.CardPreviewViewModel>()));
+            BottomNavigationItems.Add(new NavigationItemViewModel("CardPreview", "卡片预览", "avares://MarketAssistant/Assets/Images/tab_analysis.svg", "avares://MarketAssistant/Assets/Images/tab_analysis_on.svg", () => _pageViewModelFactory.Create<Demo.CardPreviewViewModel>()));
 #endif
 
             SyncNavigationSelectionToRootTitle();
@@ -197,12 +236,6 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 交易导航可见性：仅当前市场支持交易时可见（如虚拟币）；A 股始终不可见。
-    /// </summary>
-    private bool IsTradingVisible()
-        => _marketContext.CurrentCapability.SupportsTrading;
-
     private void OnNavigationServicePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(NavigationService.CurrentPage))
@@ -232,9 +265,12 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleMarket()
     {
-        var newMarket = _marketContext.CurrentMarket == MarketType.AShare
-            ? MarketType.Crypto
-            : MarketType.AShare;
+        var newMarket = _marketContext.CurrentMarket switch
+        {
+            MarketType.AShare => MarketType.Crypto,
+            MarketType.Crypto => MarketType.Prediction,
+            _ => MarketType.AShare
+        };
 
         SwitchToMarket(newMarket);
     }
@@ -262,12 +298,18 @@ public partial class MainWindowViewModel : ViewModelBase
 
         _marketContext.SwitchMarket(newMarket);
 
-        var marketName = newMarket == MarketType.AShare ? "A股市场" : "虚拟币市场";
+        var marketName = newMarket switch
+        {
+            MarketType.AShare => "A股市场",
+            MarketType.Crypto => "虚拟币市场",
+            MarketType.Prediction => "预测市场",
+            _ => newMarket.ToString()
+        };
         _notificationService.ShowSuccess($"已切换到{marketName}");
 
         Logger?.LogInformation("市场已切换到: {Market} ({MarketName})", newMarket, marketName);
 
-        // 按标题重新定位导航项：原市场特有的页面（如交易）在新市场不存在时回退到首页
+        // 按标题重新定位导航项：没有对应项（或当前没有选中项）时回退到首页
         var target = currentTitle != null
             ? MainNavigationItems.FirstOrDefault(item => item.Title == currentTitle)
               ?? BottomNavigationItems.FirstOrDefault(item => item.Title == currentTitle)
@@ -310,9 +352,23 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 }
 
-public class NavigationItemViewModel(string title, string iconPath, string selectedIconPath, Func<ViewModelBase> createViewModel, string? label = null) : ViewModelBase
+/// <summary>主窗口内置导航项的稳定身份；展示标题与市场标签可以变化。</summary>
+public static class MainNavigationKeys
 {
-    /// <summary>根导航标识：市场切换后按它回定位当前页，不随市场变化的展示需求而改变。</summary>
+    public const string Home = "Home";
+    public const string Trading = "Trading";
+    public const string Alert = "Alert";
+    public const string AssetSelection = "AssetSelection";
+    public const string Prediction = "Prediction";
+    public const string Settings = "Settings";
+}
+
+public class NavigationItemViewModel(string navigationKey, string title, string iconPath, string selectedIconPath, Func<ViewModelBase> createViewModel, string? label = null) : ViewModelBase
+{
+    /// <summary>与语言和市场文案无关的稳定导航身份，供功能导览等外部定位使用。</summary>
+    public string NavigationKey { get; } = navigationKey;
+
+    /// <summary>现有导航服务使用的根标题；新增代码应优先使用 <see cref="NavigationKey"/>。</summary>
     public override string Title { get; } = title;
 
     /// <summary>导航栏展示文案，默认与 <see cref="Title"/> 相同；市场相关入口（如 AI 选股 / 选币）可覆盖。</summary>

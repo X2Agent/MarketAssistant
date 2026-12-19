@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using MarketAssistant.Applications.AlertCenter;
+using MarketAssistant.Applications.Arbitrage;
+using MarketAssistant.Applications.Portfolio;
 using MarketAssistant.Trading.Models;
 
 namespace MarketAssistant.Applications.Settings;
@@ -132,6 +134,9 @@ public class UserSetting : INotifyPropertyChanged
         set => SetProperty(ref _themeMode, value);
     }
 
+    /// <summary>主窗口功能导览是否已完成或主动跳过；字段名沿用旧版本以兼容现有设置文件。</summary>
+    public bool OnboardingCompleted { get; set; }
+
     /// <summary>
     /// 当前市场类型
     /// </summary>
@@ -160,6 +165,20 @@ public class UserSetting : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// 当前交易场所。与 <see cref="CryptoTradingMode"/> 一起构成完整的交易环境
+    /// （见 <see cref="TradingEnvironment"/>）。
+    /// </summary>
+    /// <remarks>
+    /// 以属性名持久化，新增属性缺省取默认值，老用户零迁移（默认币安，行为与升级前一致）。
+    /// </remarks>
+    private TradingVenue _cryptoTradingVenue = TradingVenue.Binance;
+    public TradingVenue CryptoTradingVenue
+    {
+        get => _cryptoTradingVenue;
+        set => SetProperty(ref _cryptoTradingVenue, value);
+    }
+
+    /// <summary>
     /// CoinGecko API 密钥（Demo 版免费，需在 https://www.coingecko.com/api/dashboard 注册获取）
     /// /coins/markets 等端点现要求携带 Demo Key，留空可能导致虚拟币筛选失败
     /// </summary>
@@ -182,15 +201,15 @@ public class UserSetting : INotifyPropertyChanged
     /// Binance Futures Testnet API Key（在 demo-fapi.binance.com 生成）
     /// </summary>
     /// <remarks>
-    /// 属性名保持 <c>BinanceFuturesTestnet*</c> 不变：该字段以属性名（而非枚举数值）持久化到
-    /// <c>UserSetting.json</c>，改名会导致既有用户的测试网密钥读取失败。
-    /// 它是交易所品牌相关的具体凭证，与市场无关的 <c>TradingMode.FuturesTestnet</c> 是两回事。
+    /// 仅用于读取旧版本明文设置并转入安全存储；普通设置文件不再序列化这两个属性。
     /// </remarks>
+    [JsonIgnore]
     public string BinanceFuturesTestnetApiKey { get; set; } = "";
 
     /// <summary>
     /// Binance Futures Testnet Secret Key
     /// </summary>
+    [JsonIgnore]
     public string BinanceFuturesTestnetSecretKey { get; set; } = "";
 
     /// <summary>
@@ -262,6 +281,12 @@ public class UserSetting : INotifyPropertyChanged
         set => SetProperty(ref _investmentPreference, value);
     }
 
+    /// <summary>套利雷达设置（默认关闭）。由雷达页即时编辑与持久化，不在设置页草稿中编辑。</summary>
+    public ArbitrageRadarSetting ArbitrageRadar { get; set; } = new();
+
+    /// <summary>资产总览设置（基准币种）。由总览页即时编辑与持久化，不在设置页草稿中编辑。</summary>
+    public PortfolioSetting Portfolio { get; set; } = new();
+
     /// <summary>
     /// 深拷贝一份独立副本。
     /// 设置页编辑必须基于副本（草稿模式）：直接编辑单例本体会让未保存的修改
@@ -295,8 +320,10 @@ public class UserSetting : INotifyPropertyChanged
             FeishuMinAlertLevel = FeishuMinAlertLevel,
             ZhiTuApiToken = ZhiTuApiToken,
             ThemeMode = ThemeMode,
+            OnboardingCompleted = OnboardingCompleted,
             CurrentMarketType = CurrentMarketType,
             CryptoTradingMode = CryptoTradingMode,
+            CryptoTradingVenue = CryptoTradingVenue,
             CoinGeckoApiKey = CoinGeckoApiKey,
             BinanceApiKey = BinanceApiKey,
             BinanceSecretKey = BinanceSecretKey,
@@ -309,7 +336,9 @@ public class UserSetting : INotifyPropertyChanged
             EnabledAnalystRoles = new Dictionary<string, bool>(EnabledAnalystRoles, StringComparer.Ordinal),
             EnableDailyBriefing = EnableDailyBriefing,
             EnableRatingChangeAlert = EnableRatingChangeAlert,
-            InvestmentPreference = InvestmentPreference.Clone()
+            InvestmentPreference = InvestmentPreference.Clone(),
+            ArbitrageRadar = ArbitrageRadar.Clone(),
+            Portfolio = Portfolio.Clone()
         };
         return clone;
     }

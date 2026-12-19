@@ -21,6 +21,9 @@
 
     <UserControl.Styles>
         <!-- 指标名用全局 caption；值用下面的 value（等宽数字档） -->
+        <Style Selector="TextBlock.runFailure">
+            <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+        </Style>
 
         <!-- 值样式：数值用等宽档，语义色不参与——层级靠字重与字号 -->
         <Style Selector="TextBlock.value">
@@ -131,7 +134,7 @@
                                         <TextBlock Text="/10"
                                                    Classes="body-sm"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                        <TextBlock Text="综合评分"
+                                        <TextBlock Text="AI 综合评分"
                                                    Classes="caption"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -149,7 +152,7 @@
                                 <StackPanel Grid.Row="0" Grid.Column="0"
                                             Margin="{StaticResource ReportMetricMargin}"
                                             IsVisible="{Binding HasTargetPrice}">
-                                    <TextBlock Text="目标价格" Classes="caption"/>
+                                    <TextBlock Text="AI 目标价" Classes="caption"/>
                                     <TextBlock Text="{Binding TargetPrice}"
                                                Classes="value"
                                                TextWrapping="Wrap"
@@ -193,6 +196,142 @@
                         </controls:PageGrid>
                     </StackPanel>
                 </controls:CardView>
+
+                <controls:StatusBanner Severity="Info" Message="评级、评分、目标价与操作建议均为 AI 推断；关键指标是模型从工具结果提取的摘录，未经独立核验。请结合下方运行记录与数据缺口判断。"/>
+
+                <controls:CardView>
+                    <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                            <svg:Svg Path="/Assets/Images/icon_magnifier.svg"
+                                     Width="{StaticResource TitleFontSize}"
+                                     Height="{StaticResource TitleFontSize}"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock Text="运行记录与 AI 数据自评" Classes="card-title" Margin="{StaticResource NoMargin}"/>
+                        </StackPanel>
+
+                        <TextBlock Text="{Binding AnalystRunStatusText}" Classes="body-sm" TextWrapping="Wrap"/>
+                        <ItemsControl ItemsSource="{Binding FailedAnalystNotes}" IsVisible="{Binding HasFailedAnalysts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Classes="body-sm runFailure" TextWrapping="Wrap"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Expander Classes="inline" Header="查看本次运行记录">
+                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="{Binding RunEvidenceText}" Classes="body-sm" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding RunModelLines}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" Classes="body-sm" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding RunToolLines}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <TextBlock Text="{Binding .}" Classes="body-sm" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="调用完成不等于数据有效。调用结束并非行情时间，数据新鲜度未核验。"
+                                           Classes="caption" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Expander>
+
+                        <Border IsVisible="{Binding HasQualityAssessment}" Background="{DynamicResource SurfaceVariantBrush}" CornerRadius="{StaticResource SmallCornerRadius}" Padding="{StaticResource SmallPadding}">
+                            <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                                <TextBlock Text="以下完整度、一致性、缺失维度与局限均由 AI 自评，未经程序独立核验。" Classes="caption" TextWrapping="Wrap"/>
+                        <Grid IsVisible="{Binding HasQualityMetrics}" ColumnDefinitions="*,*,*" ColumnSpacing="{StaticResource LargeSpacing}">
+                            <!-- 数据完整度 -->
+                            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="数据完整度" Classes="caption"/>
+                                <TextBlock Text="{Binding DataCompletenessPercent, StringFormat='{}{0}%'}"
+                                           Classes="value"
+                                           FontFamily="{StaticResource DataFontFamily}"/>
+                                <ProgressBar Value="{Binding DataCompletenessPercent}"
+                                             Maximum="100"
+                                             Height="{StaticResource ProgressBarHeight}"
+                                             CornerRadius="{StaticResource TinyCornerRadius}"
+                                             Foreground="{StaticResource AccentBrush}"
+                                             Background="{DynamicResource SurfaceVariantBrush}"/>
+                            </StackPanel>
+
+                            <!-- 分析师一致性 -->
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="分析师一致性" Classes="caption"/>
+                                <TextBlock Text="{Binding AnalystConsensusPercent, StringFormat='{}{0}%'}"
+                                           Classes="value"
+                                           FontFamily="{StaticResource DataFontFamily}"/>
+                                <ProgressBar Value="{Binding AnalystConsensusPercent}"
+                                             Maximum="100"
+                                             Height="{StaticResource ProgressBarHeight}"
+                                             CornerRadius="{StaticResource TinyCornerRadius}"
+                                             Foreground="{StaticResource AccentBrush}"
+                                             Background="{DynamicResource SurfaceVariantBrush}"/>
+                            </StackPanel>
+
+                            <!-- 综合质量等级 -->
+                            <StackPanel Grid.Column="2" Spacing="{StaticResource TinySpacing}">
+                                <TextBlock Text="综合质量" Classes="caption"/>
+                                <controls:StatusTag Text="{Binding QualityLevelText}"
+                                                    Margin="{StaticResource TinyTopMargin}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 缺失数据维度 -->
+                        <StackPanel IsVisible="{Binding HasMissingDataDimensions}"
+                                    Spacing="{StaticResource TinySpacing}">
+                            <TextBlock Text="AI 自评缺失的数据维度" Classes="caption"/>
+                            <ItemsControl ItemsSource="{Binding MissingDataDimensions}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Border Background="{DynamicResource WarningPanelBackgroundBrush}"
+                                                CornerRadius="{StaticResource TinyCornerRadius}"
+                                                Padding="{StaticResource ReportBadgePadding}"
+                                                Margin="{StaticResource ReportChipMargin}">
+                                            <TextBlock Text="{Binding .}"
+                                                       FontSize="{StaticResource CaptionFontSize}"
+                                                       Foreground="{DynamicResource WarningPanelTextBrush}"/>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <!-- 局限性说明：语义提示条，正文自动换行 -->
+                        <controls:StatusBanner Severity="Warning"
+                                                Message="{Binding LimitationsNote}"
+                                                IsVisible="{Binding LimitationsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </controls:CardView>
+
+                <!-- 该标的综合评级的历史战绩（仅虚拟币；已结算样本不足 30 条时只显示条数） -->
+                <Border IsVisible="{Binding HasTrackRecord}"
+                        Background="{DynamicResource SurfaceVariantBrush}"
+                        CornerRadius="{StaticResource CardCornerRadius}"
+                        Padding="{StaticResource ReportNoticePadding}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource SmallSpacing}">
+                        <svg:Svg Grid.Column="0"
+                                 Path="/Assets/Images/icon_chart.svg"
+                                 Width="{StaticResource SmallIconSize}"
+                                 Height="{StaticResource SmallIconSize}"
+                                 VerticalAlignment="Top"/>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding TrackRecordText}"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource CaptionFontSize}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
 
                 <!-- 本次分析的模型调用量（Token 用量） -->
                 <Border IsVisible="{Binding HasTokenUsage}"
@@ -438,85 +577,6 @@
                     </StackPanel>
                 </controls:CardView>
 
-                <!-- 5. 分析质量评估 -->
-                <controls:CardView IsVisible="{Binding HasQualityMetrics}">
-                    <StackPanel Spacing="{StaticResource DefaultSpacing}">
-                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                            <svg:Svg Path="/Assets/Images/icon_magnifier.svg"
-                                     Width="{StaticResource TitleFontSize}"
-                                     Height="{StaticResource TitleFontSize}"
-                                     VerticalAlignment="Center"/>
-                            <TextBlock Text="分析质量评估" Classes="card-title" Margin="{StaticResource NoMargin}"/>
-                        </StackPanel>
-
-                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="{StaticResource LargeSpacing}">
-                            <!-- 数据完整度 -->
-                            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="数据完整度" Classes="caption"/>
-                                <TextBlock Text="{Binding DataCompletenessPercent, StringFormat='{}{0}%'}"
-                                           Classes="value"
-                                           FontFamily="{StaticResource DataFontFamily}"/>
-                                <ProgressBar Value="{Binding DataCompletenessPercent}"
-                                             Maximum="100"
-                                             Height="{StaticResource ProgressBarHeight}"
-                                             CornerRadius="{StaticResource TinyCornerRadius}"
-                                             Foreground="{StaticResource AccentBrush}"
-                                             Background="{DynamicResource SurfaceVariantBrush}"/>
-                            </StackPanel>
-
-                            <!-- 分析师一致性 -->
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="分析师一致性" Classes="caption"/>
-                                <TextBlock Text="{Binding AnalystConsensusPercent, StringFormat='{}{0}%'}"
-                                           Classes="value"
-                                           FontFamily="{StaticResource DataFontFamily}"/>
-                                <ProgressBar Value="{Binding AnalystConsensusPercent}"
-                                             Maximum="100"
-                                             Height="{StaticResource ProgressBarHeight}"
-                                             CornerRadius="{StaticResource TinyCornerRadius}"
-                                             Foreground="{StaticResource AccentBrush}"
-                                             Background="{DynamicResource SurfaceVariantBrush}"/>
-                            </StackPanel>
-
-                            <!-- 综合质量等级 -->
-                            <StackPanel Grid.Column="2" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="综合质量" Classes="caption"/>
-                                <controls:StatusTag Text="{Binding QualityLevelText}"
-                                                    Margin="{StaticResource TinyTopMargin}"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- 缺失数据维度 -->
-                        <StackPanel IsVisible="{Binding HasMissingDataDimensions}"
-                                    Spacing="{StaticResource TinySpacing}">
-                            <TextBlock Text="缺失数据维度" Classes="caption"/>
-                            <ItemsControl ItemsSource="{Binding MissingDataDimensions}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel/>
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="x:String">
-                                        <Border Background="{DynamicResource WarningPanelBackgroundBrush}"
-                                                CornerRadius="{StaticResource TinyCornerRadius}"
-                                                Padding="{StaticResource ReportBadgePadding}"
-                                                Margin="{StaticResource ReportChipMargin}">
-                                            <TextBlock Text="{Binding .}"
-                                                       FontSize="{StaticResource CaptionFontSize}"
-                                                       Foreground="{DynamicResource WarningPanelTextBrush}"/>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-
-                        <!-- 局限性说明：语义提示条，正文自动换行 -->
-                        <controls:StatusBanner Severity="Warning"
-                                                Message="{Binding LimitationsNote}"
-                                                IsVisible="{Binding LimitationsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                    </StackPanel>
-                </controls:CardView>
             </StackPanel>
         </ScrollViewer>
     </Grid>

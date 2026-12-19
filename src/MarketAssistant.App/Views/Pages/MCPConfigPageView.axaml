@@ -15,6 +15,8 @@
         <converts:RadioButtonEqualityConverter x:Key="RadioButtonEqualityConverter"/>
         <converts:EnumDescriptionConverter x:Key="EnumDescriptionConverter"/>
         <GridLength x:Key="ServerListWidth">280</GridLength>
+        <!-- 复选项旁的说明文字：超出即省略，避免撑宽整行 -->
+        <x:Double x:Key="CheckItemDescriptionMaxWidth">420</x:Double>
     </UserControl.Resources>
 
     <Design.DataContext>
@@ -104,7 +106,7 @@
                                                         VerticalAlignment="Center"
                                                         Cursor="Hand"
                                                         PointerPressed="OnServerTogglePointerPressed">
-                                                    <ToggleSwitch Width="48"
+                                                    <ToggleSwitch Width="{StaticResource ToggleSwitchWidth}"
                                                                   IsHitTestVisible="False"
                                                                   IsChecked="{Binding IsEnabled, Mode=OneWay}"
                                                                   ToolTip.Tip="启用 / 停用该服务器"/>
@@ -329,13 +331,37 @@
                                                                FontSize="{StaticResource CaptionFontSize}"
                                                                Foreground="{DynamicResource TextSecondaryBrush}"
                                                                TextTrimming="CharacterEllipsis"
-                                                               MaxWidth="420"/>
+                                                               MaxWidth="{StaticResource CheckItemDescriptionMaxWidth}"/>
                                                 </StackPanel>
                                             </CheckBox>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                        </StackPanel>
+                    </controls:CardView>
+
+                    <!-- 供分析师使用：默认全不勾选，只服务对话；勾选后只有被勾选的分析师能调用本服务器白名单内的工具 -->
+                    <controls:CardView Header="供分析师使用" Padding="{StaticResource CardPadding}">
+                        <StackPanel Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Classes="caption"
+                                       TextWrapping="Wrap"
+                                       Text="勾选后，该服务器白名单内的工具会在分析时提供给被勾选的分析师，其余分析师与协调分析师看不到。工具返回的内容会标注为外部数据，不会被当作指令。默认全不勾选，只服务对话。同一份数据建议只交给一位分析师，否则会被重复调用、放大 Token。"/>
+                            <ItemsControl ItemsSource="{Binding AnalystTargetItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:McpAnalystTargetItem">
+                                        <CheckBox IsChecked="{Binding IsSelected}" Margin="{StaticResource TinyVerticalMargin}">
+                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="{DynamicResource WeightTitle}"/>
+                                                <TextBlock Classes="caption"
+                                                           Text="{Binding Description}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           MaxWidth="{StaticResource CheckItemDescriptionMaxWidth}"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </controls:CardView>
                 </StackPanel>

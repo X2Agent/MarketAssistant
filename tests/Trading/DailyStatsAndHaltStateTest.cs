@@ -1,8 +1,5 @@
 using MarketAssistant.Applications.AlertCenter;
-using MarketAssistant.Applications.Settings;
-using MarketAssistant.Services.Settings;
 using MarketAssistant.Services.Trading;
-using MarketAssistant.Services.Trading.Exchanges;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Data.Sqlite;
@@ -24,15 +21,7 @@ public sealed class DailyStatsAndHaltStateTest
         var tempDbPath = Path.Combine(Path.GetTempPath(), $"market_test_{Guid.NewGuid():N}.db");
         try
         {
-            var userSettingService = new Mock<IUserSettingService>();
-            userSettingService
-                .Setup(service => service.CurrentSetting)
-                .Returns(new UserSetting { CryptoTradingMode = TradingMode.SpotDemo });
-            var monitorProvider = new Mock<IMarketMonitorProvider>();
-            var environment = new TradingEnvironmentService(
-                userSettingService.Object,
-                monitorProvider.Object,
-                NullLogger<TradingEnvironmentService>.Instance);
+            var environment = new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo);
 
             var schema = new TradingSchemaInitializer(NullLogger.Instance, tempDbPath);
             var repository = new DailyStatsRepository(schema, environment, NullLogger.Instance);
@@ -81,15 +70,12 @@ public sealed class DailyStatsAndHaltStateTest
         var loadTcs = new TaskCompletionSource<(bool Halted, string Reason, DateTime? HaltedAtUtc)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
-        dataService
-            .Setup(service => service.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .Returns(loadTcs.Task);
-        dataService
-            .Setup(service => service.SaveTradingHaltAsync(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        var haltStore = new Mock<ITradingHaltStore>();
+        haltStore.Setup(store => store.LoadAsync(It.IsAny<CancellationToken>())).Returns(loadTcs.Task);
+        haltStore.Setup(store => store.HaltAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        haltStore.Setup(store => store.ResumeAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
-        var haltState = new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance);
+        var haltState = new TradingHaltState(haltStore.Object, NullLogger<TradingHaltState>.Instance);
 
         // 1. 启动慢速加载（模拟启动初期读取数据库尚未返回）
         var loadTask = haltState.EnsureLoadedAsync();
@@ -115,15 +101,12 @@ public sealed class DailyStatsAndHaltStateTest
         var loadTcs = new TaskCompletionSource<(bool Halted, string Reason, DateTime? HaltedAtUtc)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
-        dataService
-            .Setup(service => service.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .Returns(loadTcs.Task);
-        dataService
-            .Setup(service => service.SaveTradingHaltAsync(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        var haltStore = new Mock<ITradingHaltStore>();
+        haltStore.Setup(store => store.LoadAsync(It.IsAny<CancellationToken>())).Returns(loadTcs.Task);
+        haltStore.Setup(store => store.HaltAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        haltStore.Setup(store => store.ResumeAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
-        var haltState = new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance);
+        var haltState = new TradingHaltState(haltStore.Object, NullLogger<TradingHaltState>.Instance);
 
         var loadTask = haltState.EnsureLoadedAsync();
         await haltState.ResumeAsync();
@@ -142,7 +125,7 @@ public sealed class DailyStatsAndHaltStateTest
         var exchangeClient = new Mock<IExchangeClient>();
         exchangeClient.SetupGet(c => c.IsFutures).Returns(false);
 
-        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         portfolioService
             .Setup(s => s.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ReturnsAsync(new AccountBalanceSummary
@@ -151,18 +134,12 @@ public sealed class DailyStatsAndHaltStateTest
                 Assets = [new AssetBalance { Asset = "USDT", Free = 1000m, Locked = 0m, ValueUSDT = 1000m }]
             });
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
-        dataService
-            .Setup(s => s.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((false, string.Empty, (DateTime?)null));
-        dataService
-            .Setup(s => s.SaveTradingHaltAsync(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        var dataService = new Mock<TradingDataService>(new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo), NullLogger<TradingDataService>.Instance);
         dataService
             .Setup(s => s.SaveAccountSnapshotAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var haltState = new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance);
+        var haltState = TradingRuntimeTestKit.CreateHaltState();
         var apiHealth = new ApiHealthMonitor();
         var riskManager = new RiskManager(
             dataService.Object,
@@ -247,7 +224,7 @@ public sealed class DailyStatsAndHaltStateTest
                 Balances = [new ExchangeBalance { Asset = "BTC", Free = 2m, Locked = 0m }]
             });
 
-        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         portfolioService
             .Setup(s => s.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ReturnsAsync(new AccountBalanceSummary
@@ -256,13 +233,7 @@ public sealed class DailyStatsAndHaltStateTest
                 Assets = [new AssetBalance { Asset = "USDT", Free = 1000m, Locked = 0m, ValueUSDT = 1000m }]
             });
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
-        dataService
-            .Setup(s => s.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((false, string.Empty, (DateTime?)null));
-        dataService
-            .Setup(s => s.SaveTradingHaltAsync(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        var dataService = new Mock<TradingDataService>(new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo), NullLogger<TradingDataService>.Instance);
         dataService
             .Setup(s => s.SaveAccountSnapshotAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
@@ -287,7 +258,7 @@ public sealed class DailyStatsAndHaltStateTest
             .Setup(s => s.GetOpenPositionsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Position { Symbol = "BTCUSDT", Side = PositionSide.Long, Quantity = 2m, ClosedQuantity = 0m }]);
 
-        var haltState = new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance);
+        var haltState = TradingRuntimeTestKit.CreateHaltState();
         var riskManager = new RiskManager(
             dataService.Object,
             portfolioService.Object,
@@ -320,15 +291,7 @@ public sealed class DailyStatsAndHaltStateTest
         var tempDbPath = Path.Combine(Path.GetTempPath(), $"market_reconcile_test_{Guid.NewGuid():N}.db");
         try
         {
-            var userSettingService = new Mock<IUserSettingService>();
-            userSettingService
-                .Setup(service => service.CurrentSetting)
-                .Returns(new UserSetting { CryptoTradingMode = TradingMode.SpotDemo });
-            var monitorProvider = new Mock<IMarketMonitorProvider>();
-            var environment = new TradingEnvironmentService(
-                userSettingService.Object,
-                monitorProvider.Object,
-                NullLogger<TradingEnvironmentService>.Instance);
+            var environment = new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo);
 
             var schema = new TradingSchemaInitializer(NullLogger.Instance, tempDbPath);
             var strategies = new TradingStrategyRepository(schema, environment, NullLogger.Instance);
@@ -420,30 +383,13 @@ public sealed class DailyStatsAndHaltStateTest
     [TestCategory("Unit")]
     public async Task EmergencyStopService_CloseAllPositionsAsync_ShouldPauseStrategies_HaltAndAggregatePartialFailures()
     {
-        var settingService = new Mock<IUserSettingService>();
-        settingService
-            .SetupGet(s => s.CurrentSetting)
-            .Returns(new UserSetting { CryptoTradingMode = TradingMode.FuturesTestnet });
+        var environment = new TradingEnvironment(TradingVenue.Binance, TradingMode.FuturesTestnet);
 
         var monitor = new Mock<MarketMonitor>();
         monitor.SetupGet(m => m.IsRunning).Returns(true);
         monitor.Setup(m => m.TryStopAsync()).ReturnsAsync(true);
 
-        var monitorProvider = new Mock<IMarketMonitorProvider>();
-        monitorProvider.Setup(p => p.GetMonitor()).Returns(monitor.Object);
-
-        var environment = new TradingEnvironmentService(
-            settingService.Object,
-            monitorProvider.Object,
-            NullLogger<TradingEnvironmentService>.Instance);
-
         var dataService = new Mock<TradingDataService>(environment, NullLogger<TradingDataService>.Instance);
-        dataService
-            .Setup(s => s.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((false, string.Empty, (DateTime?)null));
-        dataService
-            .Setup(s => s.SaveTradingHaltAsync(It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
 
         var strategyService = new Mock<TradingStrategyService>(dataService.Object);
         strategyService
@@ -460,28 +406,23 @@ public sealed class DailyStatsAndHaltStateTest
         client.SetupGet(c => c.IsFutures).Returns(true);
         client.Setup(c => c.GetOpenOrdersAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
-        var router = new RoutingExchangeClient(
-            environment,
-            new Dictionary<TradingMode, IExchangeClient> { [TradingMode.FuturesTestnet] = client.Object },
-            new ApiHealthMonitor());
-
         var executor = new Mock<TradeExecutor>(
-            client.Object, null!, dataService.Object, NullLogger<TradeExecutor>.Instance, environment, null!, null!);
+            client.Object, null!, dataService.Object, NullLogger<TradeExecutor>.Instance, null!, null!);
         executor
             .Setup(e => e.ExecuteEmergencyCloseAsync(
-                "BTCUSDT", OrderSide.Sell, 1.5m, 60000m, It.IsAny<CancellationToken>(), TradingMode.FuturesTestnet))
+                "BTCUSDT", OrderSide.Sell, 1.5m, 60000m, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TradeResult { Success = true });
         executor
             .Setup(e => e.ExecuteEmergencyCloseAsync(
-                "ETHUSDT", OrderSide.Buy, 2.0m, 3000m, It.IsAny<CancellationToken>(), TradingMode.FuturesTestnet))
+                "ETHUSDT", OrderSide.Buy, 2.0m, 3000m, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TradeResult { Success = false, ErrorMessage = "模拟交易所拒绝" });
 
         var conditionOrderService = new ExchangeConditionOrderService(
-            strategyService.Object, executor.Object, dataService.Object, router, environment,
+            strategyService.Object, executor.Object, dataService.Object, client.Object,
             NullLogger<ExchangeConditionOrderService>.Instance);
 
         var portfolioService = new Mock<CryptoPortfolioService>(
-            null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+            null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         portfolioService
             .Setup(p => p.GetCurrentPositionsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([
@@ -489,7 +430,7 @@ public sealed class DailyStatsAndHaltStateTest
                 new PositionInfo { Symbol = "ETHUSDT", Quantity = 2.0m, CurrentPrice = 3000m, IsShort = true }
             ]);
 
-        var haltState = new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance);
+        var haltState = TradingRuntimeTestKit.CreateHaltState();
         var alertCenter = new Mock<IAlertCenterService>();
         var liquidationEvaluator = new LiquidationRiskEvaluator(
             client.Object, dataService.Object, alertCenter.Object, NullLogger<LiquidationRiskEvaluator>.Instance);
@@ -497,16 +438,18 @@ public sealed class DailyStatsAndHaltStateTest
             alertCenter.Object, dataService.Object, portfolioService.Object, liquidationEvaluator,
             NullLogger<RiskAlertEvaluator>.Instance);
 
-        var emergencyStop = new EmergencyStopService(
-            monitorProvider.Object,
-            strategyService.Object,
-            conditionOrderService,
-            portfolioService.Object,
-            executor.Object,
+        var runtimes = TradingRuntimeTestKit.CreateRuntimes(TradingRuntimeTestKit.CreateRuntime(
             environment,
-            haltState,
-            riskAlertEvaluator,
-            NullLogger<EmergencyStopService>.Instance);
+            exchangeClient: client.Object,
+            dataService: dataService.Object,
+            strategies: strategyService.Object,
+            portfolio: portfolioService.Object,
+            executor: executor.Object,
+            monitor: monitor.Object,
+            conditionOrders: conditionOrderService,
+            riskAlerts: riskAlertEvaluator));
+        var emergencyStop = new EmergencyStopService(
+            runtimes.Object, haltState, NullLogger<EmergencyStopService>.Instance);
 
         var closeResult = await emergencyStop.CloseAllPositionsAsync("极端行情紧急平仓");
 

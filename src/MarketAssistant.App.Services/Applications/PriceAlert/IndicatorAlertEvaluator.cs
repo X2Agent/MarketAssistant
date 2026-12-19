@@ -1,6 +1,7 @@
 using MarketAssistant.Applications.Charts;
 using MarketAssistant.Applications.Charts.Models;
 using MarketAssistant.Applications.Technical;
+using MarketAssistant.DataProviders.Web3;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Applications.PriceAlert;
@@ -42,47 +43,17 @@ public sealed class IndicatorAlertEvaluator : IDisposable
         _serviceProvider = serviceProvider;
         _logger = logger;
 
-        _loopTask = Task.Run(() => EvaluateLoopAsync(_cts.Token));
-    }
-
-    private async Task EvaluateLoopAsync(CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(StartupDelay, ct).ConfigureAwait(false);
-            await EvaluateAllRulesAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "指标告警首次评估异常，将在下个周期重试");
-        }
-
-        using var timer = new PeriodicTimer(EvaluationInterval);
-        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-        {
-            try
-            {
-                await EvaluateAllRulesAsync(ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "指标告警评估周期异常");
-            }
-        }
+        _loopTask = Task.Run(() => BackgroundLoop.RunPeriodicAsync(
+            "指标告警评估", StartupDelay, EvaluationInterval, EvaluateAllRulesAsync, _logger, _cts.Token));
     }
 
     internal async Task EvaluateAllRulesAsync(CancellationToken ct)
     {
+        // 链上代币指标规则在创建入口被封禁（GeckoTerminal 限速撑不住指标取数）；
+        // 这里跳过封禁上线前落库的存量规则，让封禁对旧库同样生效，而不是每 5 分钟继续打 DEX K 线接口
         var rules = _alertService.Rules
-            .Where(rule => rule.Enabled && rule.IsIndicatorCondition)
+            .Where(rule => rule.Enabled && rule.IsIndicatorCondition
+                && !CryptoAssetRef.IsChainToken(rule.AssetCode))
             .ToList();
         if (rules.Count == 0)
             return;

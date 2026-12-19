@@ -9,7 +9,7 @@
              x:Class="MarketAssistant.Views.Components.Trading.TradeRecordRowView"
              x:DataType="models:TradeRecord">
 
-    <!-- 交易记录行：交易历史页与策略执行历史窗口共用。
+    <!-- 交易记录行：策略执行历史窗口使用（策略运行页的「成交记录」分段是 DataGrid 表格，两处字段隐藏口径要一致）。
          头部讲“这是哪一笔”：交易对 + 买卖方向 + 订单类型 + 状态，右侧是已实现盈亏与时间；
          明细只展示这笔记录真有的字段（取消 / 失败且无成交时不再写“成交 0 @ 0 · 手续费 0”）。 -->
     <UserControl.Resources>
@@ -51,7 +51,7 @@
                 <TextBlock Grid.Column="2"
                            Classes="caption"
                            VerticalAlignment="Center"
-                           Text="{Binding CreatedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}"/>
+                           Text="{Binding LocalTimeText}"/>
             </Grid>
 
             <!-- 明细：请求量 / 成交量与均价 / 手续费 / 滑点，缺哪项隐藏哪项 -->

@@ -3,6 +3,7 @@ using MarketAssistant.Agents.Analysts.Attributes;
 using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Agents.PromptConfiguration;
 using MarketAssistant.Agents.Tools.Abstractions;
+using MarketAssistant.Infrastructure.Core;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using System.ComponentModel;
@@ -21,6 +22,8 @@ namespace MarketAssistant.Services.Agents.Analysts;
 [DisplayName("市场情绪分析师")]
 [Description("整合了行为金融分析师和市场分析师的功能")]
 [RequiresTools(typeof(ISentimentTools))]
+[RequiresCexListing]
+[SupportedMarkets(MarketType.AShare, MarketType.Crypto)]
 public class MarketSentimentAnalystAgent(
     IChatClient chatClient,
     IList<AITool> tools,

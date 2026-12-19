@@ -1,4 +1,4 @@
-﻿using Avalonia.Platform.Storage;
+using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MarketAssistant.Agents.MarketAnalysis;
@@ -6,9 +6,11 @@ using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Agents.TokenManagement;
 using MarketAssistant.Applications.Analysis;
 using MarketAssistant.Applications.Assets;
+using MarketAssistant.Applications.TrackRecord;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Infrastructure.AdaptiveCards;
-using MarketAssistant.Infrastructure.Extensions;
 using MarketAssistant.Services.Archive;
+using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Export;
 using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Navigation;
@@ -31,6 +33,7 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
     };
 
     private readonly AnalysisOrchestrationService _orchestrationService;
+    private readonly TrackRecordService _trackRecordService;
 
     /// <summary>导出长图时把各分析师的结论解析成与聊天侧栏同一套卡片。</summary>
     private readonly AdaptiveCardConverter _adaptiveCardConverter;
@@ -45,7 +48,9 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
     private string _assetName = string.Empty;
 
     /// <summary>进度卡副标题：「名称 · 代码」；导航参数没带名称（如告警历史跳转）时只显示代码。</summary>
-    public string AnalysisSubjectText => string.IsNullOrEmpty(_assetName) ? StockCode : $"{_assetName} · {StockCode}";
+    public string AnalysisSubjectText => string.IsNullOrEmpty(_assetName)
+        ? CryptoAssetRef.ToDisplayCode(StockCode)
+        : $"{_assetName} · {CryptoAssetRef.ToDisplayCode(StockCode)}";
 
     [ObservableProperty]
     private bool _isAnalysisInProgress;
@@ -226,9 +231,16 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
         ChatSidebarViewModel chatSidebarViewModel,
         AdaptiveCardConverter adaptiveCardConverter,
         MarketContext marketContext,
+        TrackRecordService trackRecordService,
+        ReportArchiveService archive,
+        IDialogService dialogService,
         ILogger<AgentAnalysisViewModel> logger) : base(logger)
     {
         _orchestrationService = orchestrationService;
+        _trackRecordService = trackRecordService;
+        _archive = archive;
+        _dialogService = dialogService;
+        OpinionHistory = new OpinionHistoryViewModel(archive, logger);
         _analysisReportViewModel = analysisReportViewModel;
         _adaptiveCardConverter = adaptiveCardConverter;
 
@@ -466,6 +478,36 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
         }
     }
 
+    /// <summary>
+    /// 在报告页补一句该标的综合评级的历史战绩，仅虚拟币（A 股目前不做检验）。战绩只是报告的辅助信息：
+    /// 读取失败时只在这一行说明原因，不影响报告展示；用户在读取期间切换了报告或市场时丢弃结果。
+    /// </summary>
+    private async Task ShowTrackRecordAsync(MarketAnalysisReport report)
+    {
+        if (report.MarketType != MarketType.Crypto || CryptoAssetRef.IsChainToken(report.AssetSymbol))
+            return;
+
+        string text;
+        try
+        {
+            var record = await _trackRecordService.GetSymbolRecordAsync(report.AssetSymbol);
+            if (record is null)
+                return;
+
+            text = record.SymbolSentence;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger?.LogWarning(ex, "加载历史战绩失败: {AssetCode}", report.AssetSymbol);
+            text = $"历史战绩暂时无法读取：{ErrorMessageMapper.GetUserFriendlyMessage(ex)}";
+        }
+
+        if (_disposed || !ReferenceEquals(_lastReport, report))
+            return;
+
+        AnalysisReportViewModel.TrackRecordText = text;
+    }
+
     private void ResetProgressDisplay()
     {
         _smoothedPercent = 0;
@@ -502,6 +544,7 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
                 ResetProgressDisplay();
                 AnalysisStage = "准备开始...";
                 HasActiveReport = false;
+                ClearOpinion();
                 AnalysisFailureMessage = string.Empty;
             });
 
@@ -543,6 +586,8 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
 
                 AnalysisReportViewModel.UpdateWithReport(report);
                 AnalysisReportViewModel.AssetName = assetName;
+                _ = ShowTrackRecordAsync(report);
+                _ = PrepareOpinionAsync(report);
                 if (ChatSidebarViewModel != null)
                 {
                     await ChatSidebarViewModel.InitializeWithAnalysisHistory(StockCode, report.AnalystMessages);
@@ -666,12 +711,26 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
         Logger?.LogInformation("PDF 已导出: {Path}", localPath);
     }
 
-    /// <summary>三种导出共用的建议文件名（不含扩展名）。</summary>
+    /// <summary>三种导出共用的建议文件名（不含扩展名）；链上代币键含冒号，换成文件名安全形式。</summary>
     private string BuildReportFileName()
-        => $"{_lastReport!.AssetSymbol}_分析报告_{_lastReport.CreatedAt.ToLocalTime():yyyyMMdd}";
+    {
+        var symbol = _lastReport!.AssetSymbol;
+        var fileSafeSymbol = CryptoAssetRef.IsChainToken(symbol) ? CryptoAssetRef.Parse(symbol).FileSafeKey : symbol;
+        return $"{fileSafeSymbol}_分析报告_{_lastReport.CreatedAt.ToLocalTime():yyyyMMdd}";
+    }
 
     public void OnNavigatedTo(AssetNavigationParameter parameter, bool isReactivation)
     {
+        if (parameter is OpinionNavigationParameter opinion)
+        {
+            if (!isReactivation && opinion.MarketType == MarketContext?.CurrentMarket)
+                _ = OpenOpinionFromHomeAsync(opinion.Report);
+            return;
+        }
+
+        if (parameter.MarketType.HasValue && parameter.MarketType != MarketContext?.CurrentMarket)
+            return;
+
         if (!string.IsNullOrEmpty(parameter.Code))
         {
             StockCode = parameter.Code;
@@ -702,41 +761,18 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
 
     private async Task RefreshHistoryAsync(string assetCode)
     {
-        var summaries = await _orchestrationService.GetReportHistoryAsync(assetCode);
+        var market = MarketContext?.CurrentMarket;
+        var summaries = await _archive.GetSummariesAsync(assetCode, marketType: market);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (_disposed || market != MarketContext?.CurrentMarket || assetCode != StockCode)
+                return;
+
             ReportHistory.Clear();
             foreach (var s in summaries)
                 ReportHistory.Add(s);
             HasReportHistory = ReportHistory.Count > 0;
         });
-    }
-
-    private async Task LoadHistoryReportAsync(ReportSummary? summary)
-    {
-        if (summary == null) return;
-
-        await SafeExecuteAsync(async () =>
-        {
-            var report = await _orchestrationService.LoadHistoryReportAsync(summary.Id);
-            if (report == null) return;
-
-            _lastReport = report;
-            CanExportReport = true;
-            HasActiveReport = true;
-            AnalysisFailureMessage = string.Empty;
-            ApplyTokenUsage(report.Usage);
-
-            var assetName = await ResolveAssetNameAsync(report.AssetSymbol);
-
-            await Dispatcher.UIThread.InvokeAsync(async () =>
-            {
-                AnalysisReportViewModel.UpdateWithReport(report);
-                AnalysisReportViewModel.AssetName = assetName;
-                if (ChatSidebarViewModel != null)
-                    await ChatSidebarViewModel.InitializeWithAnalysisHistory(report.AssetSymbol, report.AnalystMessages);
-            });
-        }, "加载历史报告");
     }
 
     private bool _disposed;
@@ -754,6 +790,11 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
         _activeAnalysisRunId = null;
         _lastReport = null;
         _assetName = string.Empty;
+        ClearOpinion();
+        OpinionHistory.Reset(newMarket);
+        IsOpinionHistoryVisible = false;
+        ReportHistory.Clear();
+        HasReportHistory = false;
 
         // 重置分析状态
         IsAnalysisInProgress = false;
@@ -770,6 +811,7 @@ public partial class AgentAnalysisViewModel : ViewModelBase, INavigationAware<As
     public void Dispose()
     {
         _disposed = true;
+        OpinionHistory.Reset(null);
         _progressSmoothTimer.Stop();
         _progressSmoothTimer.Tick -= OnProgressSmoothTimerTick;
         _orchestrationService.ProgressChanged -= OnAnalysisProgressChanged;

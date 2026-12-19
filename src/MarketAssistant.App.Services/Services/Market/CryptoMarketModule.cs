@@ -14,9 +14,6 @@ using MarketAssistant.Applications.Market;
 using MarketAssistant.Applications.News;
 using MarketAssistant.Applications.Technical;
 using MarketAssistant.Applications.Telegrams;
-using MarketAssistant.Trading.Abstractions;
-using MarketAssistant.Services.Trading.Exchanges;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Services.Market;
@@ -39,8 +36,6 @@ public sealed class CryptoMarketModule : IMarketModule
         services.AddKeyedSingleton<ITechnicalDataTools, CryptoTechnicalTools>(MarketType.Crypto);
         services.AddKeyedSingleton<INewsDataTools, CryptoNewsTools>(MarketType.Crypto);
         services.AddKeyedSingleton<ISentimentTools, CryptoSentimentTools>(MarketType.Crypto);
-        services.AddKeyedSingleton<ITradingExecutionTools, CryptoTradingExecutionTools>(MarketType.Crypto);
-        services.AddKeyedSingleton<IStrategyTools, CryptoStrategyTools>(MarketType.Crypto);
         services.AddKeyedSingleton<IOnChainTools, CryptoOnChainTools>(MarketType.Crypto);
 
         // 快讯 & 新闻
@@ -75,10 +70,5 @@ public sealed class CryptoMarketModule : IMarketModule
         services.AddSingleton<ICriteriaGenerationStrategy<CryptoCriteria>, CryptoCriteriaGenerationStrategy>();
         // Transient：由投资选择工作流在每次 Run 内重新解析，避免并发共享状态
         services.AddTransient<GenerateCriteriaExecutor<CryptoCriteria>>();
-
-        // 交易所客户端
-        services.AddKeyedSingleton<IExchangeClient>(
-            MarketType.Crypto,
-            (sp, _) => sp.GetRequiredService<RoutingExchangeClient>());
     }
 }

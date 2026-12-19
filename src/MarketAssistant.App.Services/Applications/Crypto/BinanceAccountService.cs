@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Text.Json.Serialization;
 using MarketAssistant.Trading.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -59,6 +61,9 @@ public abstract class BinanceAccountServiceBase(
     /// 现货是独立的 LIMIT_MAKER 订单类型（现货 timeInForce 枚举只有 GTC/IOC/FOK，没有 GTX）。
     /// </summary>
     protected abstract bool IsFuturesApi { get; }
+
+    private static readonly ConcurrentDictionary<string, (DateTimeOffset FetchedAt, string[] Symbols)> TradableSymbolsCache = new();
+    private static readonly TimeSpan TradableSymbolsCacheDuration = TimeSpan.FromHours(1);
 
     /// <summary>
     /// 解析账户信息响应。子类负责将合约/现货特定结构映射为统一的 <see cref="BinanceAccountInfo"/>。
@@ -143,6 +148,47 @@ public abstract class BinanceAccountServiceBase(
 
             return await ParseAccountInfoAsync(response.Content, cancellationToken);
         });
+    }
+
+    /// <summary>当前环境的 USDT 可交易对；公共接口，不需要 API Key。</summary>
+    public async Task<IReadOnlyList<string>> GetTradableSymbolsAsync(CancellationToken cancellationToken = default)
+    {
+        if (TradableSymbolsCache.TryGetValue(HttpClientName, out var cached) &&
+            DateTimeOffset.UtcNow - cached.FetchedAt < TradableSymbolsCacheDuration)
+            return cached.Symbols;
+
+        return await ExecuteWithFriendlyErrorsAsync("获取可交易对", async () =>
+        {
+            using var client = HttpClientFactory.CreateClient(HttpClientName);
+            using var response = await client.GetAsync(ExchangeInfoEndpoint, cancellationToken);
+            await EnsureSuccessWithBinanceErrorAsync(response, $"{Label}获取可交易对", cancellationToken);
+            var payload = await response.Content.ReadFromJsonAsync<BinanceExchangeSymbolsResponse>(cancellationToken);
+            var symbols = (payload?.Symbols ?? [])
+                .Where(symbol => string.Equals(symbol.Status, "TRADING", StringComparison.OrdinalIgnoreCase)
+                                 && string.Equals(symbol.QuoteAsset, "USDT", StringComparison.OrdinalIgnoreCase)
+                                 && (IsFuturesApi
+                                     ? string.Equals(symbol.ContractType, "PERPETUAL", StringComparison.OrdinalIgnoreCase)
+                                     : symbol.IsSpotTradingAllowed))
+                .Select(symbol => symbol.Symbol)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(symbol => symbol, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            TradableSymbolsCache[HttpClientName] = (DateTimeOffset.UtcNow, symbols);
+            return symbols;
+        });
+    }
+
+    /// <summary>
+    /// 下单规则（数量步长、最小数量、最小名义）。与下单取整共用同一份过滤器缓存；
+    /// 查不到时明确抛出，对冲据此拒绝而不是猜测步长。
+    /// </summary>
+    public async Task<InstrumentRules> GetInstrumentRulesAsync(string symbol, CancellationToken cancellationToken = default)
+    {
+        _filterCache ??= new ExchangeSymbolFilterCache(HttpClientFactory, Logger);
+        var filters = await _filterCache.GetFiltersAsync(symbol, HttpClientName, ExchangeInfoEndpoint, cancellationToken);
+        return filters?.StepSize is { } step
+            ? new InstrumentRules(step, filters.MinQuantity ?? step, filters.MinNotional ?? 0)
+            : throw new FriendlyException($"取不到{Label}{symbol} 的下单规则，无法对齐对冲数量");
     }
 
     /// <summary>
@@ -435,6 +481,22 @@ public abstract class BinanceAccountServiceBase(
         public int Code { get; set; }
         public string Msg { get; set; } = string.Empty;
     }
+
+    private sealed class BinanceExchangeSymbolsResponse
+    {
+        public List<BinanceExchangeSymbol>? Symbols { get; set; }
+    }
+
+    private sealed class BinanceExchangeSymbol
+    {
+        public string Symbol { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public string QuoteAsset { get; set; } = string.Empty;
+        public string? ContractType { get; set; }
+
+        [JsonPropertyName("isSpotTradingAllowed")]
+        public bool IsSpotTradingAllowed { get; set; }
+    }
 }
 
 /// <summary>
@@ -469,96 +531,4 @@ public sealed partial class BinanceSpotAccountService(
 
     protected override async Task<List<BinanceOrderResponse>> ParseOrderListResponseAsync(HttpContent content, CancellationToken cancellationToken)
         => await content.ReadFromJsonAsync<List<BinanceOrderResponse>>(cancellationToken) ?? [];
-
 }
-
-#region 响应模型
-
-/// <summary>
-/// 币安账户信息（现货结构）
-/// </summary>
-public class BinanceAccountInfo
-{
-    public int MakerCommission { get; set; }
-    public int TakerCommission { get; set; }
-    public int BuyerCommission { get; set; }
-    public int SellerCommission { get; set; }
-    public bool CanTrade { get; set; }
-    public bool CanWithdraw { get; set; }
-    public bool CanDeposit { get; set; }
-    public long UpdateTime { get; set; }
-    public string AccountType { get; set; } = string.Empty;
-    public List<BinanceBalance> Balances { get; set; } = [];
-}
-
-/// <summary>
-/// 币安账户余额
-/// </summary>
-public class BinanceBalance
-{
-    public string Asset { get; set; } = string.Empty;
-    public string Free { get; set; } = string.Empty;
-    public string Locked { get; set; } = string.Empty;
-}
-
-/// <summary>
-/// 币安订单响应
-/// </summary>
-public class BinanceOrderResponse
-{
-    public string Symbol { get; set; } = string.Empty;
-    public long OrderId { get; set; }
-    public string ClientOrderId { get; set; } = string.Empty;
-    public long TransactTime { get; set; }
-    public string Price { get; set; } = string.Empty;
-
-    /// <summary>
-    /// 成交均价（合约 avgPrice 字段）。市价单 Price 为 0 时可用此值作为实际成交价。
-    /// </summary>
-    public string AvgPrice { get; set; } = string.Empty;
-
-    public string OrigQty { get; set; } = string.Empty;
-    public string ExecutedQty { get; set; } = string.Empty;
-    public string CummulativeQuoteQty { get; set; } = string.Empty;
-    public string Status { get; set; } = string.Empty;
-    public string TimeInForce { get; set; } = string.Empty;
-    public string Type { get; set; } = string.Empty;
-    public string Side { get; set; } = string.Empty;
-
-    /// <summary>
-    /// 条件单触发价（StopMarket/TakeProfitMarket 订单）。
-    /// </summary>
-    public string StopPrice { get; set; } = string.Empty;
-
-    /// <summary>
-    /// 成交流水（仅 POST /api/v3/order 响应包含，查询接口不返回）。
-    /// 用于汇总手续费。
-    /// </summary>
-    public List<BinanceFill> Fills { get; set; } = [];
-}
-
-/// <summary>
-/// Binance 单笔成交流水
-/// </summary>
-public class BinanceFill
-{
-    public string Price { get; set; } = string.Empty;
-    public string Qty { get; set; } = string.Empty;
-    public string Commission { get; set; } = string.Empty;
-    public string CommissionAsset { get; set; } = string.Empty;
-}
-
-/// <summary>
-/// 币安现货 OCO（orderList）响应：orderListId + 两腿订单明细。
-/// 撤销任一成员单即撤销整个列表；任一腿成交后交易所自动撤销另一腿。
-/// </summary>
-public class BinanceOcoResponse
-{
-    public long OrderListId { get; set; }
-    public string ContingencyType { get; set; } = string.Empty;
-    public string ListStatusType { get; set; } = string.Empty;
-    [System.Text.Json.Serialization.JsonPropertyName("orderReports")]
-    public List<BinanceOrderResponse> Orders { get; set; } = [];
-}
-
-#endregion

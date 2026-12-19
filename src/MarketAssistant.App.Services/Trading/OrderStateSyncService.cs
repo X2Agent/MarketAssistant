@@ -11,7 +11,7 @@ namespace MarketAssistant.Services.Trading;
 /// 顺带以固定周期刷新账户快照，保证回撤熔断的峰值数据在监控期间保持新鲜。
 /// </summary>
 public sealed class OrderStateSyncService(
-    [FromKeyedServices(MarketType.Crypto)] IExchangeClient exchangeClient,
+    IExchangeClient exchangeClient,
     TradingDataService dataService,
     CryptoPortfolioService portfolioService,
     IAlertCenterService alertCenterService,

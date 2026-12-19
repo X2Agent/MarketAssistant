@@ -44,7 +44,7 @@ public sealed class TradeExecutorConcurrencyTest
             .ReturnsAsync(RiskCheckResult.Pass());
 
         // 锁内复检读取的本地 FIFO 持仓：第一次 1.0（首单放行），第二次 0.4（首单已消耗 0.6）
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo), NullLogger<TradingDataService>.Instance);
         dataService
             .SetupSequence(service => service.GetOpenPositionsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([CreatePosition(1.0m)])
@@ -98,7 +98,7 @@ public sealed class TradeExecutorConcurrencyTest
         var exchangeClient = new Mock<IExchangeClient>();
         exchangeClient.Setup(client => client.IsFutures).Returns(false);
 
-        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         portfolioService
             .Setup(service => service.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ReturnsAsync(new AccountBalanceSummary
@@ -110,23 +110,20 @@ public sealed class TradeExecutorConcurrencyTest
                 ]
             });
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo), NullLogger<TradingDataService>.Instance);
         dataService
             .Setup(service => service.LoadRiskConfigAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RiskConfig());
         dataService
             .Setup(service => service.GetTodayStatsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DailyStats());
-        dataService
-            .Setup(service => service.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((false, string.Empty, (DateTime?)null));
 
         // "UNKNOWNQUOTE" 无法从固定报价后缀表解析出基础资产
         var riskManager = new RiskManager(
             dataService.Object,
             portfolioService.Object,
             exchangeClient.Object,
-            new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance),
+            TradingRuntimeTestKit.CreateHaltState(),
             new ApiHealthMonitor(),
             NullLogger<RiskManager>.Instance, null!, null!);
 
@@ -150,7 +147,7 @@ public sealed class TradeExecutorConcurrencyTest
                 new ExchangePosition { Symbol = "ETHUSDT", PositionAmt = -1m, MarkPrice = 2900m, EntryPrice = 2900m }
             ]);
 
-        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         portfolioService
             .Setup(service => service.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ReturnsAsync(new AccountBalanceSummary
@@ -159,7 +156,7 @@ public sealed class TradeExecutorConcurrencyTest
                 Assets = [new AssetBalance { Asset = "USDT", Free = 1000m, Locked = 0m, ValueUSDT = 1000m }]
             });
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo), NullLogger<TradingDataService>.Instance);
         dataService
             .Setup(service => service.LoadRiskConfigAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RiskConfig
@@ -174,15 +171,12 @@ public sealed class TradeExecutorConcurrencyTest
         dataService
             .Setup(service => service.GetTodayStatsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DailyStats());
-        dataService
-            .Setup(service => service.LoadTradingHaltAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync((false, string.Empty, (DateTime?)null));
 
         var riskManager = new RiskManager(
             dataService.Object,
             portfolioService.Object,
             exchangeClient.Object,
-            new TradingHaltState(dataService.Object, NullLogger<TradingHaltState>.Instance),
+            TradingRuntimeTestKit.CreateHaltState(),
             new ApiHealthMonitor(),
             NullLogger<RiskManager>.Instance, null!, null!);
 
@@ -234,7 +228,7 @@ public sealed class TradeExecutorConcurrencyTest
             .ReturnsAsync(RiskCheckResult.Pass());
 
         TradeRecord? persisted = null;
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(new TradingEnvironment(TradingVenue.Binance, TradingMode.SpotDemo), NullLogger<TradingDataService>.Instance);
         dataService
             .Setup(service => service.GetOpenPositionsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([CreatePosition(1m)]);

@@ -1,0 +1,290 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:portfolio="using:MarketAssistant.Applications.Portfolio"
+             mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="900"
+             x:Class="MarketAssistant.Views.Pages.PortfolioPageView"
+             x:DataType="vm:PortfolioPageViewModel">
+
+    <!-- 资产总览页：顶部是总额与基准币种，随后是汇率提示、品类占比、来源状态、持仓明细与未估值资产；
+         监控地址的添加与删除在「监控地址」二级页，资产只来自交易所账户与链上地址，没有手工录入。
+         持仓一律按美元计价；基准为人民币而汇率缺失时，总额显示“—”，只显示美元资产合计。
+         作为交易台的页签嵌入，外边距由交易台（TradingDeskPageView）统一提供，本页不再自带 PagePadding。 -->
+    <UserControl.Styles>
+        <!-- 行写在 DataTemplate 里：模板内本地的 {DynamicResource} 值会被类样式盖掉，加粗的名称用具名类表达 -->
+        <Style Selector="TextBlock.holding-name">
+            <Setter Property="FontWeight" Value="{DynamicResource WeightTitle}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Panel>
+        <ScrollViewer>
+            <StackPanel Spacing="{StaticResource DefaultSpacing}"
+                        IsVisible="{Binding ShowContent}">
+
+                <!-- ===== 标题、估值币种与刷新 ===== -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                    <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Classes="card-title" Text="资产总览"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="把交易所账户与链上地址里的资产合到一处估值，资产只来自这两类来源，不支持手工录入。链上地址只读取公开余额，在「监控地址」里添加与删除；交易所账户只在实盘模式且已配置凭证时读取（币安 / OKX 的 API 密钥与 Hyperliquid 的 Agent 钱包都在页签栏右上角的「交易所接入」里配置），虚拟资金账户不计入净值；无法估值的资产单独列出，不计入总额，也不会用猜测的价格补上。估值仅供参考，不构成投资建议。"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="{StaticResource SmallSpacing}"
+                                VerticalAlignment="Center">
+                        <TextBlock Classes="caption" Text="估值币种" VerticalAlignment="Center"/>
+                        <Button Classes="period-button"
+                                Classes.selected="{Binding IsCnyBase}"
+                                Content="人民币 ¥"
+                                Command="{Binding SelectBaseCurrencyCommand}"
+                                CommandParameter="{x:Static portfolio:PortfolioCurrency.Cny}"/>
+                        <Button Classes="period-button"
+                                Classes.selected="{Binding IsUsdBase}"
+                                Content="美元 $"
+                                Command="{Binding SelectBaseCurrencyCommand}"
+                                CommandParameter="{x:Static portfolio:PortfolioCurrency.Usd}"/>
+                        <Button Classes="btn-secondary"
+                                Content="监控地址"
+                                Command="{Binding OpenWatchAddressesCommand}"
+                                ToolTip.Tip="添加或删除只读监控地址"/>
+                        <Button Classes="btn-secondary"
+                                Content="刷新"
+                                Command="{Binding RefreshCommand}"/>
+                    </StackPanel>
+                </Grid>
+
+                <controls:StatusBanner Severity="Warning"
+                                       IsVisible="{Binding FxErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Message="{Binding FxErrorText}"/>
+                <controls:StatusBanner Severity="Info"
+                                       IsVisible="{Binding ShowEmptyGuide}"
+                                       Message="还没有可统计的资产：添加链上监控地址，或在实盘模式下接入交易所（币安 / OKX 的 API 密钥、Hyperliquid 的 Agent 钱包）后才会读取。">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                        <Button Classes="btn-secondary btn-sm"
+                                Content="添加监控地址"
+                                Command="{Binding OpenWatchAddressesCommand}"/>
+                        <Button Classes="btn-secondary btn-sm"
+                                Content="交易所接入"
+                                Command="{Binding OpenExchangeConnectionCommand}"/>
+                    </StackPanel>
+                </controls:StatusBanner>
+
+                <!-- ===== 总额 ===== -->
+                <controls:CardView Header="总资产">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Classes="num-lg" Text="{Binding TotalText}"/>
+                        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding SummaryCaption}"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding SubtotalText}"
+                                   IsVisible="{Binding SubtotalText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding FxText}"
+                                   IsVisible="{Binding FxText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                </controls:CardView>
+
+                <!-- ===== 品类占比：托管在谁手里（交易所 / 链上） ===== -->
+                <controls:CardView Header="资产分布" IsVisible="{Binding HasAllocations}">
+                    <ItemsControl ItemsSource="{Binding Allocations}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AllocationRow">
+                                <Grid ColumnDefinitions="*,Auto,72"
+                                      ColumnSpacing="{StaticResource DefaultSpacing}"
+                                      Margin="{StaticResource SmallBottomMargin}">
+                                    <TextBlock Grid.Column="0" Classes="body-sm" Text="{Binding Name}"/>
+                                    <TextBlock Grid.Column="1" Classes="num" Text="{Binding ValueText}"/>
+                                    <TextBlock Grid.Column="2"
+                                               Classes="num"
+                                               HorizontalAlignment="Right"
+                                               Text="{Binding ShareText}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </controls:CardView>
+
+                <!-- ===== 来源状态：每个来源逐项隔离，失败只让它自己显示失败 ===== -->
+                <controls:CardView Header="资产来源">
+                    <ItemsControl ItemsSource="{Binding Sources}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SourceRow">
+                                <Border Background="{DynamicResource ItemBackgroundBrush}"
+                                        CornerRadius="{StaticResource CardCornerRadius}"
+                                        Padding="{StaticResource DefaultPadding}"
+                                        Margin="{StaticResource SmallBottomMargin}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto"
+                                          ColumnSpacing="{StaticResource DefaultSpacing}">
+                                        <controls:StatusTag Grid.Column="0"
+                                                            Text="{Binding KindText}"
+                                                            VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1"
+                                                    Spacing="{StaticResource TinySpacing}"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Classes="body-sm"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding Name}"
+                                                       ToolTip.Tip="{Binding Name}"/>
+                                            <TextBlock Classes="caption"
+                                                       TextWrapping="Wrap"
+                                                       Text="{Binding Message}"
+                                                       IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2"
+                                                   Classes="num"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding ValueText}"/>
+                                        <controls:StatusTag Grid.Column="3"
+                                                            Text="{Binding StateText}"
+                                                            Classes.success="{Binding IsOk}"
+                                                            Classes.danger="{Binding IsFailed}"
+                                                            VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </controls:CardView>
+
+                <!-- ===== 持仓明细：按美元市值从大到小 ===== -->
+                <controls:CardView Header="持仓明细" IsVisible="{Binding HasHoldings}">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <Grid ColumnDefinitions="2*,1.6*,1.2*,1.3*,1.6*,0.8*"
+                              ColumnSpacing="{StaticResource DefaultSpacing}"
+                              Margin="{StaticResource DefaultHorizontalMargin}">
+                            <TextBlock Grid.Column="0" Classes="caption" Text="资产"/>
+                            <TextBlock Grid.Column="1" Classes="caption" Text="来源"/>
+                            <TextBlock Grid.Column="2" Classes="caption" HorizontalAlignment="Right" Text="数量"/>
+                            <TextBlock Grid.Column="3" Classes="caption" HorizontalAlignment="Right" Text="价格"/>
+                            <TextBlock Grid.Column="4" Classes="caption" HorizontalAlignment="Right" Text="市值"/>
+                            <TextBlock Grid.Column="5" Classes="caption" HorizontalAlignment="Right" Text="占比"/>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Holdings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:HoldingRow">
+                                    <Border Background="{DynamicResource ItemBackgroundBrush}"
+                                            CornerRadius="{StaticResource CardCornerRadius}"
+                                            Padding="{StaticResource DefaultPadding}"
+                                            Margin="{StaticResource SmallBottomMargin}">
+                                        <Grid ColumnDefinitions="2*,1.6*,1.2*,1.3*,1.6*,0.8*"
+                                              ColumnSpacing="{StaticResource DefaultSpacing}">
+                                            <StackPanel Grid.Column="0"
+                                                        Spacing="{StaticResource TinySpacing}"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Classes="body-sm holding-name"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding Name}"
+                                                           ToolTip.Tip="{Binding Name}"/>
+                                                <TextBlock Classes="caption"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding Subtitle}"
+                                                           ToolTip.Tip="{Binding Subtitle}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1"
+                                                       Classes="caption"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding SourceName}"
+                                                       ToolTip.Tip="{Binding SourceName}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Classes="num"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding QuantityText}"/>
+                                            <TextBlock Grid.Column="3"
+                                                       Classes="num"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding PriceText}"/>
+                                            <StackPanel Grid.Column="4"
+                                                        Spacing="{StaticResource TinySpacing}"
+                                                        HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Classes="num"
+                                                           HorizontalAlignment="Right"
+                                                           Text="{Binding ValueText}"/>
+                                                <TextBlock Classes="caption"
+                                                           HorizontalAlignment="Right"
+                                                           Text="{Binding BaseValueText}"
+                                                           IsVisible="{Binding BaseValueText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="5"
+                                                       Classes="num"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding ShareText}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </controls:CardView>
+
+                <!-- ===== 未估值资产：没有可靠价格的资产单列，写明原因，不计入总额 ===== -->
+                <controls:CardView Header="未估值资产" IsVisible="{Binding HasUnvaluedHoldings}">
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
+                        <TextBlock Classes="caption"
+                                   TextWrapping="Wrap"
+                                   Text="这些资产没有可靠的价格（例如链上代币的最佳池流动性低于 $10,000，或交易所没有对应的 USDT 交易对），不计入总额，也不会用猜测的价格补上。"/>
+                        <ItemsControl ItemsSource="{Binding UnvaluedHoldings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:HoldingRow">
+                                    <Border Background="{DynamicResource ItemBackgroundBrush}"
+                                            CornerRadius="{StaticResource CardCornerRadius}"
+                                            Padding="{StaticResource DefaultPadding}"
+                                            Margin="{StaticResource SmallBottomMargin}">
+                                        <Grid ColumnDefinitions="2*,1.6*,1.4*,3*"
+                                              ColumnSpacing="{StaticResource DefaultSpacing}">
+                                            <StackPanel Grid.Column="0"
+                                                        Spacing="{StaticResource TinySpacing}"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Classes="body-sm holding-name"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding Name}"
+                                                           ToolTip.Tip="{Binding Name}"/>
+                                                <TextBlock Classes="caption"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Text="{Binding Subtitle}"
+                                                           ToolTip.Tip="{Binding Subtitle}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1"
+                                                       Classes="caption"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding SourceName}"
+                                                       ToolTip.Tip="{Binding SourceName}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Classes="num"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding QuantityText}"/>
+                                            <TextBlock Grid.Column="3"
+                                                       Classes="caption"
+                                                       TextWrapping="Wrap"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding UnvaluedReason}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </controls:CardView>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 首次加载态与失败态（含重试入口）；已有内容时刷新不遮挡内容 -->
+        <controls:StateOverlayView State="{Binding OverlayState}"
+                                   Message="{Binding OverlayMessage}"
+                                   RetryCommand="{Binding RetryCommand}"
+                                   RetryText="重新加载"/>
+    </Panel>
+</UserControl>

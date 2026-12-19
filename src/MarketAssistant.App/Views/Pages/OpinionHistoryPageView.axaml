@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:pages="using:MarketAssistant.Views.Pages"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             x:Class="MarketAssistant.Views.Pages.OpinionHistoryPageView"
+             x:DataType="vm:OpinionHistoryViewModel"
+             IsVisible="{Binding $parent[pages:AgentAnalysisPageView].((vm:AgentAnalysisViewModel)DataContext).IsOpinionHistoryVisible}">
+    <Grid Background="{DynamicResource DarkOverlayBrush}">
+        <Border Margin="{StaticResource PagePadding}" Padding="{StaticResource DefaultCardPadding}"
+                Background="{DynamicResource CardBackgroundBrush}"
+                CornerRadius="{StaticResource CardCornerRadius}" BoxShadow="{StaticResource ShadowOverlay}">
+            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="{StaticResource DefaultSpacing}">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                        <TextBlock Classes="card-title" Text="报告与追踪时间线"/>
+                        <TextBlock Classes="caption" TextWrapping="Wrap" Text="可按标的查看后续报告；暂停记录保留，删除追踪不删除报告。"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="btn-secondary" Content="关闭"
+                            Command="{Binding $parent[pages:AgentAnalysisPageView].((vm:AgentAnalysisViewModel)DataContext).ToggleOpinionHistoryCommand}"/>
+                </Grid>
+                <Grid Grid.Row="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                      ColumnSpacing="{StaticResource SmallSpacing}" RowSpacing="{StaticResource SmallSpacing}">
+                    <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Markets}" SelectedItem="{Binding SelectedMarket}"/>
+                    <TextBox Grid.Column="1" PlaceholderText="标的代码" Text="{Binding AssetFilter}"/>
+                    <TextBox Grid.Row="1" PlaceholderText="起始日期 YYYY-MM-DD" Text="{Binding FromDateText}"/>
+                    <TextBox Grid.Row="1" Grid.Column="1" PlaceholderText="结束日期 YYYY-MM-DD" Text="{Binding ThroughDateText}"/>
+                    <CheckBox Grid.Row="2" Content="仅显示已追踪" IsChecked="{Binding TrackedOnly}"/>
+                    <Button Grid.Row="2" Grid.Column="1" Classes="btn-secondary" Content="筛选" Command="{Binding RefreshCommand}"/>
+                </Grid>
+                <Grid Grid.Row="2">
+                    <ScrollViewer IsVisible="{Binding IsReady}">
+                        <ItemsControl ItemsSource="{Binding Opinions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TrackedOpinionRow">
+                                    <Button Height="NaN" Margin="{StaticResource TinyVerticalMargin}"
+                                            HorizontalContentAlignment="Stretch" Classes="btn-secondary"
+                                            Command="{Binding $parent[pages:AgentAnalysisPageView].((vm:AgentAnalysisViewModel)DataContext).OpenTrackedOpinionCommand}"
+                                            CommandParameter="{Binding Report}">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+                                            <StackPanel Spacing="{StaticResource TinySpacing}">
+                                                <TextBlock Classes="body-sm" Text="{Binding Title}"/>
+                                                <TextBlock Classes="caption" Text="{Binding MarketText}"/>
+                                            </StackPanel>
+                                            <controls:StatusTag Grid.Column="1" Text="{Binding StateText}" Classes="info"/>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <controls:StateOverlayView State="{Binding OverlayState}"
+                                               Message="{Binding OverlayMessage}"
+                                               RetryCommand="{Binding RefreshCommand}"
+                                               ShowLoading="True"/>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,8 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services.Market;
 using Microsoft.Extensions.Logging;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 
 namespace MarketAssistant.ViewModels;
@@ -57,6 +57,7 @@ public abstract class ViewModelBase(ILogger? logger = null) : ObservableObject
             OnPropertyChanged(nameof(HasError));
             OnPropertyChanged(nameof(IsEmpty));
             OnPropertyChanged(nameof(IsReady));
+            OnPropertyChanged(nameof(ShowContent));
             OnPropertyChanged(nameof(OverlayState));
             OnPropertyChanged(nameof(OverlayMessage));
         }
@@ -80,7 +81,10 @@ public abstract class ViewModelBase(ILogger? logger = null) : ObservableObject
         private set
         {
             if (SetProperty(ref _hasLoadedContent, value))
+            {
                 OnPropertyChanged(nameof(OverlayState));
+                OnPropertyChanged(nameof(ShowContent));
+            }
         }
     }
 
@@ -102,6 +106,9 @@ public abstract class ViewModelBase(ILogger? logger = null) : ObservableObject
     public bool IsEmpty => State == LoadState.Empty;
 
     public bool IsReady => State == LoadState.Ready;
+
+    /// <summary>内容区是否可展示：已成功加载过内容且不在失败态。刷新中保留旧内容，失败时只展示失败浮层。</summary>
+    public bool ShowContent => HasLoadedContent && State != LoadState.Failed;
 
     public string ErrorMessage
     {
@@ -230,6 +237,15 @@ public abstract class ViewModelBase(ILogger? logger = null) : ObservableObject
     }
 
     /// <summary>
+    /// 使当前在途加载的完成回调失效，供同步清空页面状态的场景使用。
+    /// </summary>
+    protected void InvalidateActiveLoad()
+    {
+        _loadGeneration++;
+        IsInitialLoading = false;
+    }
+
+    /// <summary>
     /// 复位到未加载状态。
     /// </summary>
     protected void ResetLoadState()
@@ -311,6 +327,14 @@ public abstract class ViewModelBase(ILogger? logger = null) : ObservableObject
         cts?.Cancel();
         cts = new CancellationTokenSource();
         return cts.Token;
+    }
+
+    /// <summary>用新的一批条目整体替换集合内容（页面刷新时重建列表）。</summary>
+    protected static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
+    {
+        target.Clear();
+        foreach (var item in items)
+            target.Add(item);
     }
 
     private void OnMarketContextPropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -1,6 +1,6 @@
 using System.Globalization;
 using MarketAssistant.Applications.Settings;
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Notification;
 using MarketAssistant.Services.Settings;
 using Microsoft.Data.Sqlite;
@@ -17,6 +17,7 @@ namespace MarketAssistant.Applications.AlertCenter;
 public sealed class AlertCenterService(
     INotificationService notificationService,
     IUserSettingService userSettingService,
+    MarketContext marketContext,
     AlertGate alertGate,
     IEnumerable<IAlertChannel> alertChannels,
     ILogger<AlertCenterService> logger,
@@ -24,6 +25,7 @@ public sealed class AlertCenterService(
 {
     private readonly INotificationService _notificationService = notificationService;
     private readonly IUserSettingService _userSettingService = userSettingService;
+    private readonly MarketContext _marketContext = marketContext;
     private readonly AlertGate _alertGate = alertGate;
     private readonly IReadOnlyList<IAlertChannel> _alertChannels = [.. alertChannels];
     private readonly AlertSuppressionPolicy _policy = new();
@@ -35,10 +37,10 @@ public sealed class AlertCenterService(
     private readonly Dictionary<string, AlertSuppressionPolicy.MergeState> _mergeStates =
         new(StringComparer.Ordinal);
 
-    /// <summary>触发中的确认级告警：(来源, 市场, 标的, 标题) → 告警 Id，供告警解除时释放联动门。
+    /// <summary>触发中的确认级告警：(来源, 市场, 标的, 标题, 作用域) → 告警 Id，供告警解除时释放联动门。
     /// 键含标题：同一标的多条不同条件的确认级规则各自独立登记，解除时精确匹配，
-    /// 避免后触发覆盖先触发导致门计数无法归零。</summary>
-    private readonly Dictionary<(AlertSource Source, MarketType MarketType, string Symbol, string Title), string>
+    /// 避免后触发覆盖先触发导致门计数无法归零。键含作用域：不同交易环境的同类告警各自独立。</summary>
+    private readonly Dictionary<(AlertSource Source, MarketType MarketType, string Symbol, string Title, string Scope), string>
         _activeGatedAlerts = [];
 
     /// <inheritdoc />
@@ -57,12 +59,16 @@ public sealed class AlertCenterService(
         await EnsureInitializedAsync(InitializeDatabaseAsync);
 
         var settings = _userSettingService.CurrentSetting;
-        // 触达抑制（休市静默 / 用户关闭通知 / 免打扰时段）在策略评估前算好传入 policy：
+        // 触达抑制（休市静默 / 用户关闭通知 / 免打扰时段 / 非当前市场）在策略评估前算好传入 policy：
         // 被抑制的告警只落库不弹窗
         var isSessionSilenced = AlertSuppressionPolicy.IsSilencedByTradingSession(
             alert, AShareTradingHours.IsTradingSession());
+        // 非当前市场的非 Critical 告警只落库不触达：后台评估跨市场持续运行，避免在其他市场弹窗/推送；
+        // Critical 穿透，强平/风险等保护性安全告警不因市场切换被静默
+        var isOtherMarket = alert.MarketType != _marketContext.CurrentMarket
+                            && alert.Level != AlertLevel.Critical;
         var suppressNotification =
-            isSessionSilenced || !settings.Notification || IsInQuietHours(settings, alert.Level);
+            isOtherMarket || isSessionSilenced || !settings.Notification || IsInQuietHours(settings, alert.Level);
 
         AlertSuppressionPolicy.Decision decision;
         lock (_stateSync)
@@ -81,17 +87,17 @@ public sealed class AlertCenterService(
             await InsertAlertAsync(alert, cancellationToken);
 
         // 确认级交易联动：登记触发中的告警，TradeExecutor 据此强制人工确认。
-        // 同一 (来源, 市场, 标的, 标题) 重入或合并窗口内重复触发时只激活一次计数，
+        // 同一 (来源, 市场, 标的, 标题, 作用域) 重入或合并窗口内重复触发时只激活一次计数，
         // 保证后续单次 RaiseAlertClearedAsync 即可将对应门控计数归零。
         if (alert.TradingImpact == AlertTradingImpact.RequireConfirmation)
         {
-            var gateKey = (alert.Source, alert.MarketType, AlertEvent.NormalizeSymbol(alert.Symbol), alert.Title);
+            var gateKey = (alert.Source, alert.MarketType, AlertEvent.NormalizeSymbol(alert.Symbol), alert.Title, alert.Scope);
             lock (_stateSync)
             {
                 var isNewGate = !_activeGatedAlerts.ContainsKey(gateKey);
                 _activeGatedAlerts[gateKey] = mergedAlertId ?? alert.Id;
                 if (isNewGate)
-                    _alertGate.Activate(alert.MarketType, alert.Symbol);
+                    _alertGate.Activate(alert.MarketType, alert.Symbol, alert.Scope);
             }
         }
 
@@ -133,16 +139,16 @@ public sealed class AlertCenterService(
     /// <inheritdoc />
     public Task RaiseAlertClearedAsync(
         AlertSource source, MarketType marketType, string symbol, string title,
-        CancellationToken cancellationToken = default)
+        string scope = "", CancellationToken cancellationToken = default)
     {
-        var gateKey = (source, marketType, AlertEvent.NormalizeSymbol(symbol), title);
+        var gateKey = (source, marketType, AlertEvent.NormalizeSymbol(symbol), title, scope);
         lock (_stateSync)
         {
             if (_activeGatedAlerts.Remove(gateKey))
-                _alertGate.Deactivate(marketType, symbol);
+                _alertGate.Deactivate(marketType, symbol, scope);
 
             // 条件已解除，清掉合并状态：下次重新进入区间可立即告警
-            _mergeStates.Remove(AlertEvent.BuildDedupeKey(source, marketType, symbol, title));
+            _mergeStates.Remove(AlertEvent.BuildDedupeKey(source, marketType, symbol, title, scope));
         }
 
         AlertsChanged?.Invoke();
@@ -151,7 +157,7 @@ public sealed class AlertCenterService(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AlertEvent>> GetRecentAlertsAsync(
-        int limit = 200, CancellationToken cancellationToken = default)
+        MarketType marketType, int limit = 200, CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(InitializeDatabaseAsync);
         var alerts = new List<AlertEvent>();
@@ -159,11 +165,13 @@ public sealed class AlertCenterService(
         await using var conn = await OpenConnectionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, market_type, symbol, level, source, title, content, created_at, is_read, trading_impact, occurrence_count
+            SELECT id, market_type, symbol, level, source, title, content, created_at, is_read, trading_impact, occurrence_count, scope
             FROM alert_events
+            WHERE market_type = @marketType
             ORDER BY created_at DESC
             LIMIT @limit
             """;
+        cmd.Parameters.AddWithValue("@marketType", (int)marketType);
         cmd.Parameters.AddWithValue("@limit", Math.Max(1, limit));
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -181,7 +189,8 @@ public sealed class AlertCenterService(
                 CreatedAt = DateTime.Parse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
                 IsRead = reader.GetInt64(8) != 0,
                 TradingImpact = (AlertTradingImpact)reader.GetInt32(9),
-                OccurrenceCount = reader.GetInt32(10)
+                OccurrenceCount = reader.GetInt32(10),
+                Scope = reader.GetString(11)
             });
         }
 
@@ -189,25 +198,29 @@ public sealed class AlertCenterService(
     }
 
     /// <inheritdoc />
-    public async Task<int> GetUnreadCountAsync(CancellationToken cancellationToken = default)
+    public async Task<int> GetUnreadCountAsync(
+        MarketType marketType, CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(InitializeDatabaseAsync);
 
         await using var conn = await OpenConnectionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM alert_events WHERE is_read = 0";
+        cmd.CommandText = "SELECT COUNT(*) FROM alert_events WHERE is_read = 0 AND market_type = @marketType";
+        cmd.Parameters.AddWithValue("@marketType", (int)marketType);
         var result = await cmd.ExecuteScalarAsync(cancellationToken);
         return result is long count ? (int)count : 0;
     }
 
     /// <inheritdoc />
-    public async Task MarkAllReadAsync(CancellationToken cancellationToken = default)
+    public async Task MarkAllReadAsync(
+        MarketType marketType, CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(InitializeDatabaseAsync);
 
         await using var conn = await OpenConnectionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE alert_events SET is_read = 1 WHERE is_read = 0";
+        cmd.CommandText = "UPDATE alert_events SET is_read = 1 WHERE is_read = 0 AND market_type = @marketType";
+        cmd.Parameters.AddWithValue("@marketType", (int)marketType);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
 
         AlertsChanged?.Invoke();
@@ -229,12 +242,22 @@ public sealed class AlertCenterService(
                 created_at TEXT NOT NULL,
                 is_read INTEGER NOT NULL DEFAULT 0,
                 trading_impact INTEGER NOT NULL DEFAULT 0,
-                occurrence_count INTEGER NOT NULL DEFAULT 1
+                occurrence_count INTEGER NOT NULL DEFAULT 1,
+                scope TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_alert_events_created ON alert_events(created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_alert_events_unread ON alert_events(is_read);
+            CREATE INDEX IF NOT EXISTS idx_alert_events_market_created ON alert_events(market_type, created_at DESC);
             """;
         await cmd.ExecuteNonQueryAsync();
+
+        // 旧库没有 scope 列：补上（默认空 = 标的级，已有记录语义不变）
+        cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('alert_events') WHERE name = 'scope'";
+        if ((long)(await cmd.ExecuteScalarAsync())! == 0)
+        {
+            cmd.CommandText = "ALTER TABLE alert_events ADD COLUMN scope TEXT NOT NULL DEFAULT ''";
+            await cmd.ExecuteNonQueryAsync();
+        }
 
         await PruneExpiredAlertsAsync();
     }
@@ -262,8 +285,8 @@ public sealed class AlertCenterService(
         await using var conn = await OpenConnectionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO alert_events (id, market_type, symbol, level, source, title, content, created_at, is_read, trading_impact, occurrence_count)
-            VALUES (@id, @marketType, @symbol, @level, @source, @title, @content, @createdAt, @isRead, @tradingImpact, @occurrenceCount)
+            INSERT INTO alert_events (id, market_type, symbol, level, source, title, content, created_at, is_read, trading_impact, occurrence_count, scope)
+            VALUES (@id, @marketType, @symbol, @level, @source, @title, @content, @createdAt, @isRead, @tradingImpact, @occurrenceCount, @scope)
             """;
         FillParameters(cmd, alert);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
@@ -292,7 +315,7 @@ public sealed class AlertCenterService(
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
                 SELECT id FROM alert_events
-                WHERE source = @source AND market_type = @marketType AND symbol = @symbol AND title = @title
+                WHERE source = @source AND market_type = @marketType AND symbol = @symbol AND title = @title AND scope = @scope
                 ORDER BY created_at DESC
                 LIMIT 1
                 """;
@@ -300,6 +323,7 @@ public sealed class AlertCenterService(
             cmd.Parameters.AddWithValue("@marketType", (int)alert.MarketType);
             cmd.Parameters.AddWithValue("@symbol", AlertEvent.NormalizeSymbol(alert.Symbol));
             cmd.Parameters.AddWithValue("@title", alert.Title);
+            cmd.Parameters.AddWithValue("@scope", alert.Scope);
 
             var result = await cmd.ExecuteScalarAsync(cancellationToken);
             return result as string;
@@ -324,14 +348,19 @@ public sealed class AlertCenterService(
         cmd.Parameters.AddWithValue("@isRead", alert.IsRead ? 1 : 0);
         cmd.Parameters.AddWithValue("@tradingImpact", (int)alert.TradingImpact);
         cmd.Parameters.AddWithValue("@occurrenceCount", alert.OccurrenceCount);
+        cmd.Parameters.AddWithValue("@scope", alert.Scope);
     }
 
-    /// <summary>按级别分发弹窗：Critical 最醒目且停留最久。</summary>
+    /// <summary>
+    /// 按级别分发弹窗：Critical 最醒目且停留最久。
+    /// 弹窗首行是标题（含级别与合并次数，长正文被截断时仍可见），正文另起一行，完整内容以告警历史为准。
+    /// </summary>
     private void Notify(AlertEvent alert)
     {
-        var message = alert.OccurrenceCount > 1
-            ? $"[{LevelText(alert.Level)}] {alert.Title} {alert.Content}（已发生 {alert.OccurrenceCount} 次）"
-            : $"[{LevelText(alert.Level)}] {alert.Title} {alert.Content}";
+        var title = alert.OccurrenceCount > 1
+            ? $"[{LevelText(alert.Level)}] {alert.Title}（已发生 {alert.OccurrenceCount} 次）"
+            : $"[{LevelText(alert.Level)}] {alert.Title}";
+        var message = $"{title}\n{alert.Content}";
 
         switch (alert.Level)
         {

@@ -38,7 +38,11 @@ public partial class NavigationService : ObservableObject, IRecipient<Navigation
         RegisterRoute<AssetPageViewModel>("Asset");
         RegisterRoute<AgentAnalysisViewModel>("Analysis");
         RegisterRoute<BalanceDetailPageViewModel>("BalanceDetail");
-        RegisterRoute<TradingPageViewModel>("Trading");
+        RegisterRoute<TradingDeskPageViewModel>("Trading");
+        // 交易所接入（场所 / 模式 / API 密钥）是交易台的二级页面，不属于任何页签
+        RegisterRoute<ApiKeyConfigViewModel>("ExchangeConnection");
+        // 监控地址（添加 / 删除只读地址）是交易台的二级页面，不属于任何页签
+        RegisterRoute<WatchAddressPageViewModel>("WatchAddresses");
         RegisterRoute<PriceAlertPageViewModel>("PriceAlert");
 
         WeakReferenceMessenger.Default.Register(this);

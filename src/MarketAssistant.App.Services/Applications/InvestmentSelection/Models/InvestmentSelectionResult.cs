@@ -66,5 +66,11 @@ public class InvestmentSelectionResult
     /// </summary>
     [JsonIgnore]
     public string? AppliedCriteria { get; set; }
+
+    [JsonIgnore]
+    public string? ScreeningDetails { get; set; }
+
+    [JsonIgnore]
+    public int? CandidateCount { get; set; }
 }
 

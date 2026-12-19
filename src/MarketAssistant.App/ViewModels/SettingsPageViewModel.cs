@@ -6,6 +6,7 @@ using MarketAssistant.Applications.AlertCenter.Channels;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Infrastructure.Factories;
 using MarketAssistant.Infrastructure.Providers;
+using MarketAssistant.Services;
 using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Notification;
 using MarketAssistant.Services.Settings;
@@ -29,8 +30,6 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
     private readonly IModelDiscoveryService _modelDiscoveryService;
     private readonly Services.Market.MarketContext _marketContext;
     private readonly TradingEnvironmentService _tradingEnvironmentService;
-    private readonly IMarketMonitorProvider _marketMonitorProvider;
-    private readonly IDialogService _dialogService;
     private readonly DocumentVectorizationService _documentVectorizationService;
     private readonly FeishuWebhookClient _feishuWebhookClient;
     private IStorageProvider? _storageProvider;
@@ -63,8 +62,11 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsThemeDark));
                 break;
             case nameof(UserSetting.CurrentMarketType):
+                FlushAnalystRoles();
+                LoadAnalystRoles();
                 OnPropertyChanged(nameof(IsAShareMarket));
                 OnPropertyChanged(nameof(IsCryptoMarket));
+                OnPropertyChanged(nameof(IsPredictionMarket));
                 break;
             case nameof(UserSetting.CryptoTradingMode):
                 OnPropertyChanged(nameof(IsLiveSpotTradingMode));
@@ -161,6 +163,19 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public bool IsPredictionMarket
+    {
+        get => UserSetting.CurrentMarketType == MarketType.Prediction;
+        set
+        {
+            if (value && UserSetting.CurrentMarketType != MarketType.Prediction)
+            {
+                UserSetting.CurrentMarketType = MarketType.Prediction;
+                Logger?.LogInformation("市场选择已改为: 预测市场（保存后生效）");
+            }
+        }
+    }
+
     public bool IsCryptoMarket
     {
         get => UserSetting.CurrentMarketType == MarketType.Crypto;
@@ -208,16 +223,18 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public SettingsUserMemoryViewModel UserMemory { get; }
+
     public SettingsPageViewModel(
         INotificationService notificationService,
         IUserSettingService userSettingService,
         IModelDiscoveryService modelDiscoveryService,
         Services.Market.MarketContext marketContext,
         TradingEnvironmentService tradingEnvironmentService,
-        IMarketMonitorProvider marketMonitorProvider,
-        IDialogService dialogService,
         DocumentVectorizationService documentVectorizationService,
         FeishuWebhookClient feishuWebhookClient,
+        UserMemoryService userMemoryService,
+        IDialogService dialogService,
         ILogger<SettingsPageViewModel> logger) : base(logger)
     {
         _notificationService = notificationService;
@@ -225,10 +242,9 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
         _modelDiscoveryService = modelDiscoveryService;
         _marketContext = marketContext;
         _tradingEnvironmentService = tradingEnvironmentService;
-        _marketMonitorProvider = marketMonitorProvider;
-        _dialogService = dialogService;
         _documentVectorizationService = documentVectorizationService;
         _feishuWebhookClient = feishuWebhookClient;
+        UserMemory = new SettingsUserMemoryViewModel(userMemoryService, dialogService, notificationService, logger);
 
         SetRetryCommand(() => LoadSettingsAsync());
         _ = LoadSettingsAsync();
@@ -294,43 +310,14 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
     {
         await SafeExecuteAsync(async () =>
         {
-            foreach (var role in AnalystRoles)
-            {
-                UserSetting.EnabledAnalystRoles[role.Id] = role.IsEnabled;
-                AnalystModelAssignment.SetAssignedModelId(
-                    UserSetting,
-                    UserSetting.ProviderId,
-                    role.Id,
-                    role.ModelIdOverride);
-            }
-
-            // 监控运行中切换到实盘会使后续订单进入真实账户，必须二次确认。
-            var targetMode = UserSetting.CryptoTradingMode;
-            if (TradingEnvironmentService.RequiresLiveModeConfirmation(
-                    _tradingEnvironmentService.CurrentMode,
-                    targetMode,
-                    _marketMonitorProvider.GetMonitor().IsRunning))
-            {
-                var confirmed = await _dialogService.ShowConfirmationAsync(
-                    "切换到实盘模式",
-                    "市场监控正在运行。保存后会先停止监控并切换到实盘模式，后续触发的交易将发送到真实账户。\n\n请确认是否继续？",
-                    "确认切换",
-                    "取消",
-                    destructive: true);
-
-                if (!confirmed)
-                {
-                    _notificationService.ShowInfo("已取消保存设置");
-                    return;
-                }
-            }
+            FlushAnalystRoles();
 
             // 同步市场类型到MarketContext
             _marketContext.SwitchMarket(UserSetting.CurrentMarketType);
 
             // 提交草稿副本（而非页面持有的编辑中实例），保证服务内部状态与页面编辑解耦
             _userSettingService.UpdateSettings(UserSetting.Clone());
-            await _tradingEnvironmentService.ApplyModeAsync(UserSetting.CryptoTradingMode);
+            _tradingEnvironmentService.ApplyDefaultEnvironment(new TradingEnvironment(UserSetting.CryptoTradingVenue, UserSetting.CryptoTradingMode));
             _notificationService.ShowSuccess("设置已保存");
             Logger?.LogInformation("保存设置，市场类型：{MarketType}，交易模式：{TradingMode}",
                 UserSetting.CurrentMarketType,
@@ -359,7 +346,7 @@ public partial class SettingsPageViewModel : ViewModelBase, IDisposable
 
             _marketContext.SwitchMarket(UserSetting.CurrentMarketType);
             ApplyTheme(UserSetting.ThemeMode);
-            await _tradingEnvironmentService.ApplyModeAsync(UserSetting.CryptoTradingMode);
+            _tradingEnvironmentService.ApplyDefaultEnvironment(new TradingEnvironment(UserSetting.CryptoTradingVenue, UserSetting.CryptoTradingMode));
             LoadAnalystRoles();
             _notificationService.ShowSuccess("设置已重置为默认值");
             Logger?.LogInformation("重置设置为默认值");

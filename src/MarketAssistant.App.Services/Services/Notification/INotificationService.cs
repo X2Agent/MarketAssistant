@@ -1,7 +1,9 @@
 namespace MarketAssistant.Services.Notification;
 
 /// <summary>
-/// 通知服务接口
+/// 通知服务接口。
+/// <c>message</c> 的首行是标题，其后的行是正文（次要色、较小字号）；没有换行时整段按标题样式显示。
+/// 通知窗口高度随文本自适应，过长部分以省略号截断，需要完整内容的场景应引导用户去对应页面查看。
 /// </summary>
 public interface INotificationService
 {

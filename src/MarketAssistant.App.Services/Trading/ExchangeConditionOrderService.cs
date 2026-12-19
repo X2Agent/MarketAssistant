@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using MarketAssistant.Services.Trading.Exchanges;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
@@ -41,8 +40,7 @@ public sealed partial class ExchangeConditionOrderService
     private readonly TradingStrategyService _strategyService;
     private readonly TradeExecutor _tradeExecutor;
     private readonly TradingDataService _dataService;
-    private readonly RoutingExchangeClient _exchangeClient;
-    private readonly TradingEnvironmentService _environmentService;
+    private readonly IExchangeClient _exchangeClient;
     private readonly ILogger<ExchangeConditionOrderService> _logger;
 
     /// <summary>(策略 ID, 腿别) → 在途条件单交易所订单 ID。内存态：重启后由对账重建。</summary>
@@ -56,19 +54,14 @@ public sealed partial class ExchangeConditionOrderService
         TradingStrategyService strategyService,
         TradeExecutor tradeExecutor,
         TradingDataService dataService,
-        RoutingExchangeClient exchangeClient,
-        TradingEnvironmentService environmentService,
+        IExchangeClient exchangeClient,
         ILogger<ExchangeConditionOrderService> logger)
     {
         _strategyService = strategyService;
         _tradeExecutor = tradeExecutor;
         _dataService = dataService;
         _exchangeClient = exchangeClient;
-        _environmentService = environmentService;
         _logger = logger;
-
-        // 环境切换后旧环境的订单映射全部失效（不同 API Key 的交易所），由新环境对账重建
-        _environmentService.ModeChanged += OnModeChanged;
     }
 
     /// <summary>
@@ -188,10 +181,6 @@ public sealed partial class ExchangeConditionOrderService
         return false;
     }
 
-    /// <summary>策略某一条腿是否在途。</summary>
-    public bool HasLiveLeg(string strategyId, ConditionOrderLeg leg)
-        => _liveOrderIds.ContainsKey((strategyId, leg));
-
     /// <summary>策略完结/对账撤销后清理该策略全部在途映射。</summary>
     public void ClearLiveOrder(string strategyId)
     {
@@ -268,7 +257,7 @@ public sealed partial class ExchangeConditionOrderService
 
     private async Task ReconcileCoreAsync(CancellationToken ct)
     {
-        var exchangeClient = _exchangeClient.GetActiveClientSnapshot();
+        var exchangeClient = _exchangeClient;
 
         // 合约与现货都走交易所侧保护：合约用 STOP_MARKET / TAKE_PROFIT_MARKET（reduceOnly 双腿），
         // 现货用 STOP_LOSS / TAKE_PROFIT（触发即市价），AI 策略双腿打包为 OCO。
@@ -322,7 +311,7 @@ public sealed partial class ExchangeConditionOrderService
         // 1. 撤销孤儿单：挂单仍在交易所，但对应策略已非活跃保护策略（删除/暂停/完结/编辑后类型不再匹配）
         foreach (var order in managedOrders)
         {
-            var (strategyId, _) = ParseClientOrderId(order.ClientOrderId);
+            var (strategyId, _) = ParseClientOrderId(order.ClientOrderId, protectiveIds);
             if (strategyId == null || protectiveIds.Contains(strategyId))
                 continue;
 
@@ -398,8 +387,17 @@ public sealed partial class ExchangeConditionOrderService
         }
     }
 
-    /// <summary>解析条件单 clientOrderId 为 (策略 ID, 腿别)；无法识别返回 (null, Stop)。</summary>
-    internal static (string? StrategyId, ConditionOrderLeg Leg) ParseClientOrderId(string clientOrderId)
+    /// <summary>
+    /// 解析条件单 clientOrderId 为 (策略 ID, 腿别)；无法识别返回 (null, Stop)。
+    /// </summary>
+    /// <param name="clientOrderId">交易所回显的客户订单 ID。</param>
+    /// <param name="knownStrategyIds">
+    /// 用于把**短标识**映射回真实策略 ID 的候选集合（见 <see cref="TradeExecutor.ShortStrategyToken"/>）。
+    /// 短哈希不可逆，所以必须正向计算候选策略的短标识来比对；
+    /// 不传时只能解析完整 ID（旧格式），短 ID 会返回 null。
+    /// </param>
+    internal static (string? StrategyId, ConditionOrderLeg Leg) ParseClientOrderId(
+        string clientOrderId, IEnumerable<string>? knownStrategyIds = null)
     {
         if (string.IsNullOrEmpty(clientOrderId)
             || !clientOrderId.StartsWith(TradeExecutor.ConditionOrderClientOrderIdPrefix, StringComparison.Ordinal))
@@ -408,13 +406,34 @@ public sealed partial class ExchangeConditionOrderService
         }
 
         var payload = clientOrderId[TradeExecutor.ConditionOrderClientOrderIdPrefix.Length..];
-        if (payload.EndsWith("S", StringComparison.Ordinal))
-            return (payload[..^1], ConditionOrderLeg.Stop);
+        if (payload.Length < 2)
+            return (null, ConditionOrderLeg.Stop);
 
-        if (payload.EndsWith("T", StringComparison.Ordinal))
-            return (payload[..^1], ConditionOrderLeg.TakeProfit);
+        var leg = payload[^1] switch
+        {
+            'S' => ConditionOrderLeg.Stop,
+            'T' => ConditionOrderLeg.TakeProfit,
+            _ => (ConditionOrderLeg?)null
+        };
+        if (leg is null)
+            return (null, ConditionOrderLeg.Stop);
 
-        return (null, ConditionOrderLeg.Stop);
+        var token = payload[..^1];
+
+        // 孤儿单清理的关键语义：token **解析不出来**时必须返回原值而不是 null，
+        // 否则"策略已删除"的单会被当成"非本应用的单"而漏撤，保护性挂单会留在交易所。
+        // 因此这里始终返回 token，由调用方用 protectiveIds 判断它是否仍是活跃策略；
+        // 短标识只在能正向匹配到候选策略时替换成真实 ID。
+        if (knownStrategyIds is not null)
+        {
+            foreach (var strategyId in knownStrategyIds)
+            {
+                if (string.Equals(TradeExecutor.ShortStrategyToken(strategyId), token, StringComparison.OrdinalIgnoreCase))
+                    return (strategyId, leg.Value);
+            }
+        }
+
+        return (token, leg.Value);
     }
 
     private async Task EnsureConditionOrderAsync(
@@ -425,7 +444,20 @@ public sealed partial class ExchangeConditionOrderService
         List<ExchangeOrderResult> managedOrders,
         CancellationToken ct)
     {
-        var clientOrderId = TradeExecutor.BuildConditionOrderClientOrderId(strategy.Id, leg);
+        // 按场所的 ID 长度上限生成：OKX 的 clOrdId 上限 32，超限时自动改用短标识（绝不截断）
+        var clientOrderId = TradeExecutor.BuildConditionOrderClientOrderId(
+            strategy.Id, leg, exchangeClient.ClientOrderIdMaxLength);
+
+        // 能力闸门的第二道（第一道在 StrategyConfigViewModel 的创建 / 启动处）：场所不支持追踪止损时，
+        // 绝不能"看起来挂上了"——OKX 的 move_stop 与币安的 TRAILING_STOP_MARKET 语义不同。
+        if (strategy.Type == StrategyType.TrailingStop && !exchangeClient.SupportsTrailingStop)
+        {
+            _liveOrderIds.TryRemove((strategy.Id, leg), out _);
+            _logger.LogWarning(
+                "{Exchange} 不支持追踪止损条件单，策略 {StrategyId} 改由客户端评估保护",
+                exchangeClient.ExchangeName, strategy.Id);
+            return;
+        }
         var existing = managedOrders.FirstOrDefault(o =>
             string.Equals(o.ClientOrderId, clientOrderId, StringComparison.Ordinal));
         var expectedFingerprint = BuildFingerprint(strategy, leg, quantityOverride);
@@ -499,7 +531,7 @@ public sealed partial class ExchangeConditionOrderService
         if (siblings.Count == 0)
             return false;
 
-        var exchangeClient = _exchangeClient.GetActiveClientSnapshot();
+        var exchangeClient = _exchangeClient;
         var cancelled = false;
 
         foreach (var (legKey, orderId) in siblings)
@@ -541,11 +573,5 @@ public sealed partial class ExchangeConditionOrderService
 
             await ReconcileSafeAsync().ConfigureAwait(false);
         }
-    }
-
-    private void OnModeChanged(TradingMode mode)
-    {
-        _liveOrderIds.Clear();
-        _ = ReconcileSafeAsync();
     }
 }

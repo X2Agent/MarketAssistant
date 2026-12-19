@@ -1,7 +1,9 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Agents.TokenManagement;
+using MarketAssistant.DataProviders.Web3;
 using MarketAssistant.Infrastructure.Extensions;
+using MarketAssistant.Services.Export;
 using Microsoft.Extensions.Logging;
 using System.Collections.ObjectModel;
 // 本类有同名的 InvestmentRating 字符串属性，直接写枚举名会解析成属性
@@ -141,10 +143,39 @@ public partial class AnalysisReportViewModel(
     [ObservableProperty]
     private bool _tokenUsageIsEstimated;
 
+    // === 该标的综合评级的历史战绩 ===
+
+    /// <summary>该标的综合评级的历史战绩一句话；仅虚拟币且已有可检验的信号时才有值，由页面异步回填。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTrackRecord))]
+    private string _trackRecordText = string.Empty;
+
+    public bool HasTrackRecord => !string.IsNullOrWhiteSpace(TrackRecordText);
+
     public ObservableCollection<string> MissingDataDimensions { get; } = [];
 
-    /// <summary>是否存在缺失数据维度（控制该区块显隐，避免 XAML 依赖 Count→bool 隐式转换）</summary>
+    public ObservableCollection<string> FailedAnalystNotes { get; } = [];
+
     public bool HasMissingDataDimensions => MissingDataDimensions.Count > 0;
+
+    public bool HasQualityAssessment => HasQualityMetrics || HasMissingDataDimensions || !string.IsNullOrWhiteSpace(LimitationsNote);
+    public bool HasFailedAnalysts => FailedAnalystNotes.Count > 0;
+    public bool HasAnalystRunRecords { get; private set; }
+
+    [ObservableProperty]
+    private string _runEvidenceText = string.Empty;
+
+    [ObservableProperty]
+    private IReadOnlyList<string> _runModelLines = [];
+
+    [ObservableProperty]
+    private IReadOnlyList<string> _runToolLines = [];
+
+    public string AnalystRunStatusText => HasFailedAnalysts
+        ? $"程序记录：{FailedAnalystNotes.Count} 个分析师未完成，以下结论缺失。"
+        : HasAnalystRunRecords
+            ? "已保留本次分析师运行消息，未发现失败标记；工具数据仍可能不完整。"
+            : "历史报告未保留完整运行记录，无法确认是否有分析师失败。";
 
     partial void OnOverallScoreChanged(float value)
     {
@@ -187,10 +218,18 @@ public partial class AnalysisReportViewModel(
     {
         ClearAllData();
 
-        StockSymbol = report.AssetSymbol;
+        StockSymbol = CryptoAssetRef.ToDisplayCode(report.AssetSymbol);
         ReportCreatedAtText = report.CreatedAt == default
             ? string.Empty
             : report.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+        RunEvidenceText = report.RunEvidence is { } evidence
+            ? $"分析开始：{evidence.StartedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} · 耗时 {evidence.Elapsed.TotalSeconds:F1} 秒"
+            : "这份报告未记录运行模型与耗时，无法完整复现。";
+        RunModelLines = report.RunEvidence?.Models.Select(model => $"{model.Role}：{model.ProviderId} / {model.ModelId}").ToArray() ?? [];
+        RunToolLines = report.RunEvidence?.Tools is { Count: > 0 } tools
+            ? tools.Select(tool => $"{tool.Source ?? "来源未记录"} · {tool.Tool} · 最近调用结束 {tool.LastCompletedAtUtc.ToLocalTime():HH:mm:ss} · 完成 {tool.CompletedCount} / 失败 {tool.FailedCount}").ToArray()
+            : ["没有可展示的工具调用记录。外部工具可能未纳入记录。"];
 
         HasTokenUsage = report.Usage is { HasValue: true };
         TokenUsageSummary = TokenUsageFormatter.FormatSummary(report.Usage);
@@ -257,7 +296,17 @@ public partial class AnalysisReportViewModel(
         foreach (var dim in qm.MissingDataDimensions)
             MissingDataDimensions.Add(dim);
         HasQualityMetrics = qm.DataCompletenessPercent > 0 || qm.AnalystConsensusPercent > 0;
+
+        FailedAnalystNotes.Clear();
+        foreach (var failure in report.RunEvidence?.FailedAnalysts is { Count: > 0 } failures
+                     ? failures : ReportReliabilityNotes.ExtractFailedAnalysts(report.AnalystMessages))
+            FailedAnalystNotes.Add(failure);
+        HasAnalystRunRecords = report.AnalystMessages.Count > 0;
+        OnPropertyChanged(nameof(HasFailedAnalysts));
+        OnPropertyChanged(nameof(HasAnalystRunRecords));
+        OnPropertyChanged(nameof(AnalystRunStatusText));
         OnPropertyChanged(nameof(HasMissingDataDimensions));
+        OnPropertyChanged(nameof(HasQualityAssessment));
 
         IsReportVisible = true;
 
@@ -273,6 +322,8 @@ public partial class AnalysisReportViewModel(
         RiskFactors.Clear();
         OperationSuggestions.Clear();
         MissingDataDimensions.Clear();
+        FailedAnalystNotes.Clear();
+        HasAnalystRunRecords = false;
 
         StockSymbol = string.Empty;
         // 名称由页面在 UpdateWithReport 之后回填，这里清掉上一份报告的旧名称
@@ -302,7 +353,10 @@ public partial class AnalysisReportViewModel(
         TokenUsageSummary = string.Empty;
         TokenUsageDetail = string.Empty;
         TokenUsageIsEstimated = false;
+        TrackRecordText = string.Empty;
+        OnPropertyChanged(nameof(HasFailedAnalysts));
         OnPropertyChanged(nameof(HasMissingDataDimensions));
+        OnPropertyChanged(nameof(HasQualityAssessment));
     }
 }
 

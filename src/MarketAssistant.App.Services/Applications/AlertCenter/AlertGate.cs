@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using MarketAssistant.Infrastructure.Core;
 
 namespace MarketAssistant.Applications.AlertCenter;
 
@@ -9,7 +8,11 @@ namespace MarketAssistant.Applications.AlertCenter;
 /// </summary>
 public interface IAlertGate
 {
-    bool IsGated(MarketType marketType, string symbol);
+    /// <summary>
+    /// 标的是否被门拦住：存在标的级门（作用域为空），或存在作用域等于 <paramref name="scope"/> 的门。
+    /// 订单传入自己所在环境的分区键，另一环境的门不会影响它。
+    /// </summary>
+    bool IsGated(MarketType marketType, string symbol, string scope);
 }
 
 /// <summary>
@@ -21,19 +24,19 @@ public sealed class AlertGate : IAlertGate
 {
     private readonly ConcurrentDictionary<GateKey, int> _activeCount = new();
 
-    /// <summary>登记一条触发中的确认级告警。</summary>
-    public void Activate(MarketType marketType, string symbol)
+    /// <summary>登记一条触发中的确认级告警；<paramref name="scope"/> 为空表示标的级。</summary>
+    public void Activate(MarketType marketType, string symbol, string scope = "")
     {
         _activeCount.AddOrUpdate(
-            new GateKey(marketType, AlertEvent.NormalizeSymbol(symbol)),
+            new GateKey(marketType, AlertEvent.NormalizeSymbol(symbol), scope),
             1,
             (_, count) => count + 1);
     }
 
     /// <summary>解除一条确认级告警（计数归零后移除键，防止字典无限增长）。</summary>
-    public void Deactivate(MarketType marketType, string symbol)
+    public void Deactivate(MarketType marketType, string symbol, string scope = "")
     {
-        var key = new GateKey(marketType, AlertEvent.NormalizeSymbol(symbol));
+        var key = new GateKey(marketType, AlertEvent.NormalizeSymbol(symbol), scope);
         while (true)
         {
             if (!_activeCount.TryGetValue(key, out var count))
@@ -52,15 +55,17 @@ public sealed class AlertGate : IAlertGate
     }
 
     /// <inheritdoc />
-    public bool IsGated(MarketType marketType, string symbol)
+    public bool IsGated(MarketType marketType, string symbol, string scope = "")
     {
         if (string.IsNullOrWhiteSpace(symbol))
             return false;
 
-        return _activeCount.TryGetValue(
-            new GateKey(marketType, AlertEvent.NormalizeSymbol(symbol)),
-            out var count) && count > 0;
+        var normalizedSymbol = AlertEvent.NormalizeSymbol(symbol);
+        return IsActive(new GateKey(marketType, normalizedSymbol, string.Empty))
+            || (scope.Length > 0 && IsActive(new GateKey(marketType, normalizedSymbol, scope)));
     }
 
-    private readonly record struct GateKey(MarketType MarketType, string Symbol);
+    private bool IsActive(GateKey key) => _activeCount.TryGetValue(key, out var count) && count > 0;
+
+    private readonly record struct GateKey(MarketType MarketType, string Symbol, string Scope);
 }

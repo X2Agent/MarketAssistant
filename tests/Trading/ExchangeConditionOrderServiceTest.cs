@@ -1,7 +1,4 @@
-using MarketAssistant.Applications.Settings;
-using MarketAssistant.Services.Settings;
 using MarketAssistant.Services.Trading;
-using MarketAssistant.Services.Trading.Exchanges;
 using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,12 +16,6 @@ public sealed class ExchangeConditionOrderServiceTest
 {
     private const string Symbol = "BTCUSDT";
 
-    private sealed class ThrowingMarketMonitorProvider : IMarketMonitorProvider
-    {
-        public MarketMonitor GetMonitor()
-            => throw new InvalidOperationException("条件单测试中不应创建 MarketMonitor");
-    }
-
     private static (
         ExchangeConditionOrderService Service,
         Mock<IExchangeClient> Client,
@@ -32,31 +23,24 @@ public sealed class ExchangeConditionOrderServiceTest
         Mock<TradingStrategyService> Strategies,
         Mock<TradingDataService> Data) CreateContext(bool futures)
     {
-        var mode = futures ? TradingMode.FuturesTestnet : TradingMode.SpotDemo;
-        var settingService = new Mock<IUserSettingService>();
-        settingService.SetupGet(s => s.CurrentSetting).Returns(new UserSetting { CryptoTradingMode = mode });
-
-        var environment = new TradingEnvironmentService(
-            settingService.Object,
-            new ThrowingMarketMonitorProvider(),
-            NullLogger<TradingEnvironmentService>.Instance);
+        var environment = new TradingEnvironment(TradingVenue.Binance, futures ? TradingMode.FuturesTestnet : TradingMode.SpotDemo);
 
         var client = new Mock<IExchangeClient>();
         client.SetupGet(c => c.IsFutures).Returns(futures);
-
-        var router = new RoutingExchangeClient(
-            environment,
-            new Dictionary<TradingMode, IExchangeClient> { [mode] = client.Object },
-            new ApiHealthMonitor());
+        // 接口默认实现不会被 Moq 自动调用，必须显式给一个真实上限，
+        // 否则条件单 ID 会按 0 长度生成短标识，与币安期望的完整 ID 不一致
+        client.SetupGet(c => c.ClientOrderIdMaxLength).Returns(36);
 
         var data = new Mock<TradingDataService>(environment, NullLogger<TradingDataService>.Instance);
         var strategies = new Mock<TradingStrategyService>(data.Object);
+        // 条件单挂单前会问风控的停机与对冲腿独占闸门；宽松 mock 对该方法返回 null，即放行
+        var risk = new Mock<RiskManager>(null!, null!, null!, null!, null!, NullLogger<RiskManager>.Instance, null!, null!);
         var executor = new Mock<TradeExecutor>(
-            client.Object, null!, data.Object, NullLogger<TradeExecutor>.Instance, environment, null!, null!)
+            client.Object, risk.Object, data.Object, NullLogger<TradeExecutor>.Instance, null!, null!)
         { CallBase = true };
 
         var service = new ExchangeConditionOrderService(
-            strategies.Object, executor.Object, data.Object, router, environment,
+            strategies.Object, executor.Object, data.Object, client.Object,
             NullLogger<ExchangeConditionOrderService>.Instance);
 
         return (service, client, executor, strategies, data);

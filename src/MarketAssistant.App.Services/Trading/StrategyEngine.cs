@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using MarketAssistant.Services.Trading.Exchanges;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
 
@@ -33,8 +32,6 @@ public class StrategyEngine
 {
     private readonly TradingDataService _dataService;
     private readonly TradingStrategyService _strategyService;
-    private readonly RoutingExchangeClient _exchangeClient;
-    private readonly TradingEnvironmentService _environmentService;
     private readonly ILogger<StrategyEngine> _logger;
     private readonly object _strategiesCacheLock = new();
 
@@ -61,17 +58,13 @@ public class StrategyEngine
     public StrategyEngine(
         TradingDataService dataService,
         TradingStrategyService strategyService,
-        RoutingExchangeClient exchangeClient,
-        TradingEnvironmentService environmentService,
         ILogger<StrategyEngine> logger)
     {
         _dataService = dataService;
         _strategyService = strategyService;
-        _exchangeClient = exchangeClient;
-        _environmentService = environmentService;
         _logger = logger;
 
-        // 本引擎为单例，订阅策略变更广播以即时失效快照缓存
+        // 每个环境一个引擎实例，订阅本环境策略变更广播以即时失效快照缓存
         _strategyService.StrategiesChanged += OnStrategiesChanged;
     }
 
@@ -392,7 +385,7 @@ public class StrategyEngine
 
             var effectiveSide = currentIndex < gridParams.LastTriggeredIndex ? OrderSide.Buy : OrderSide.Sell;
             var tradeQty = gridParams.QuantityPerGrid;
-            if (effectiveSide == OrderSide.Sell && _environmentService.CurrentMode is TradingMode.SpotDemo or TradingMode.LiveSpot)
+            if (effectiveSide == OrderSide.Sell && !_dataService.Environment.IsFutures)
             {
                 var inventory = (await _dataService.GetOpenPositionsAsync(strategy.Symbol, ct))
                     .Where(p => p.StrategyId == strategy.Id && p.Side == PositionSide.Long)

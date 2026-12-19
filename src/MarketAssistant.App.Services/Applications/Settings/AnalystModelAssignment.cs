@@ -1,3 +1,6 @@
+using MarketAssistant.Infrastructure.Factories;
+using Microsoft.Extensions.Logging;
+
 namespace MarketAssistant.Applications.Settings;
 
 /// <summary>
@@ -72,5 +75,43 @@ public static class AnalystModelAssignment
                 .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
                 .Select(entry => $"{entry.Key}={entry.Value.Trim()}"));
+    }
+
+    /// <summary>
+    /// 解析单个分析师角色应使用的运行时：设置页为该角色单独分配了模型时创建独立运行时，
+    /// 否则复用默认运行时。分配不可用时（模型下线、协议未接入、缺少对应 API Key）降级回默认模型并记录告警，
+    /// 不让单个角色的配置错误中断整轮分析。
+    /// </summary>
+    public static ChatClientRuntime ResolveRuntime(
+        UserSetting setting,
+        IChatClientFactory chatClientFactory,
+        ILogger logger,
+        Type analystType,
+        ChatClientRuntime defaultRuntime)
+    {
+        var assignedModelId = GetAssignedModelId(setting, defaultRuntime.ProviderId, analystType.Name);
+
+        if (assignedModelId.Length == 0 ||
+            string.Equals(assignedModelId, defaultRuntime.ModelId, StringComparison.Ordinal))
+        {
+            return defaultRuntime;
+        }
+
+        try
+        {
+            var runtime = chatClientFactory.CreateRuntime(assignedModelId);
+            logger.LogInformation("分析师 {Analyst} 使用角色专属模型: {ModelId}", analystType.Name, runtime.ModelId);
+            return runtime;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex,
+                "分析师 {Analyst} 的角色专属模型 {ModelId} 不可用，回退到默认模型 {DefaultModelId}",
+                analystType.Name,
+                assignedModelId,
+                defaultRuntime.ModelId);
+            return defaultRuntime;
+        }
     }
 }

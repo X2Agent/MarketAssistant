@@ -84,6 +84,13 @@ public class MCPServerConfig : INotifyPropertyChanged
     public bool AllowAllTools { get; set; } = false;
 
     /// <summary>
+    /// 可使用该服务器工具的分析师（分析师类名，如 FundamentalAnalystAgent，与 EnabledAnalystRoles 的键一致）。
+    /// 为空表示该服务器不进入分析流水线、只服务对话，旧配置的行为因此不变；
+    /// 同一服务器可勾给多位分析师，但重复调用会放大 Token，建议一个数据维度只交给一位分析师。
+    /// </summary>
+    public List<string> AnalystTargets { get; set; } = [];
+
+    /// <summary>
     /// 工具白名单机制的当前配置版本号。
     /// </summary>
     public const int CurrentToolsSchemaVersion = 1;

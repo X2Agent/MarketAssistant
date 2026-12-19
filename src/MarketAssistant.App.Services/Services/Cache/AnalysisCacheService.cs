@@ -1,8 +1,8 @@
 using MarketAssistant.Agents.MarketAnalysis.Models;
 using MarketAssistant.Applications.Cache;
 using MarketAssistant.Applications.Settings;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services.Market;
+using MarketAssistant.Services.Mcp;
 using MarketAssistant.Services.Settings;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -17,17 +17,19 @@ public class AnalysisCacheService(
     ILogger<AnalysisCacheService> logger,
     IMemoryCache memoryCache,
     MarketContext marketContext,
-    IUserSettingService userSettingService) : IAnalysisCacheService
+    IUserSettingService userSettingService,
+    MCPServerConfigService mcpConfigService) : IAnalysisCacheService
 {
     private readonly ILogger<AnalysisCacheService> _logger = logger;
     private readonly IMemoryCache _memoryCache = memoryCache;
     private readonly MarketContext _marketContext = marketContext;
     private readonly IUserSettingService _userSettingService = userSettingService;
+    private readonly MCPServerConfigService _mcpConfigService = mcpConfigService;
     private readonly TimeSpan _cacheExpiration = TimeSpan.FromHours(2);
 
     /// <summary>
     /// 获取缓存的市场分析报告。
-    /// 配置指纹（ModelId + 启用的分析师角色）变更后缓存自动失效。
+    /// 配置指纹（ModelId + 启用的分析师角色 + 进入分析师的 MCP 数据源）变更后缓存自动失效。
     /// </summary>
     public Task<MarketAnalysisReport?> GetCachedAnalysisAsync(string assetSymbol)
     {
@@ -58,8 +60,8 @@ public class AnalysisCacheService(
     /// </summary>
     public Task CacheAnalysisAsync(string assetSymbol, MarketAnalysisReport report)
     {
-        var cacheKey = GenerateCacheKey(assetSymbol);
-        var entry = new CachedEntry(report, GetConfigFingerprint());
+        var cacheKey = CacheKeys.GetAnalysisReportKey(report.MarketType ?? _marketContext.CurrentMarket, assetSymbol);
+        var entry = new CachedEntry(report, report.RunEvidence?.ConfigurationHash ?? GetConfigFingerprint());
 
         _memoryCache.Set(cacheKey, entry, new MemoryCacheEntryOptions
         {
@@ -98,10 +100,10 @@ public class AnalysisCacheService(
     }
 
     /// <summary>
-    /// 生成配置指纹：默认 ModelId + 角色级模型分配 + 启用的分析师角色排序后的字符串。
+    /// 生成配置指纹：默认 ModelId + 角色级模型分配 + 启用的分析师角色排序后的字符串 + 进入分析师的 MCP 数据源。
     /// 任一配置变更后指纹不同，缓存自动失效（角色级模型变更同样会使旧报告失效）。
     /// </summary>
-    private string GetConfigFingerprint()
+    public string GetConfigFingerprint()
     {
         var setting = _userSettingService.CurrentSetting;
         var enabledRoles = setting.EnabledAnalystRoles
@@ -110,7 +112,25 @@ public class AnalysisCacheService(
             .OrderBy(s => s);
         var activeModelId = setting.ProviderModelIds.GetValueOrDefault(setting.ProviderId, string.Empty);
         var roleAssignments = AnalystModelAssignment.GetAssignmentFingerprint(setting, setting.ProviderId);
-        return $"{activeModelId}|{roleAssignments}|{string.Join(",", enabledRoles)}";
+        var config = $"{setting.ProviderId}|{activeModelId}|{roleAssignments}|{string.Join(",", enabledRoles)}|{GetMcpAnalystSourcesFingerprint()}";
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(config)));
+    }
+
+    /// <summary>
+    /// 只纳入勾选了分析师的已启用 MCP 服务器：连接指纹（地址、参数与密钥的哈希）+ 分析师目标 + 工具白名单。
+    /// 只服务对话的服务器不影响分析结果，改动它们不应使报告缓存失效。
+    /// </summary>
+    private string GetMcpAnalystSourcesFingerprint()
+    {
+        var sources = _mcpConfigService.ServerConfigs
+            .Where(config => config.IsEnabled && config.AnalystTargets.Count > 0)
+            .Select(config => string.Join(
+                "/",
+                McpService.ComputeConfigurationFingerprint(config),
+                string.Join(",", config.AnalystTargets.Order(StringComparer.Ordinal)),
+                config.AllowAllTools ? "*" : string.Join(",", config.AllowedTools.Order(StringComparer.OrdinalIgnoreCase))))
+            .Order(StringComparer.Ordinal);
+        return string.Join(";", sources);
     }
 
     /// <summary>

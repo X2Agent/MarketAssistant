@@ -9,7 +9,7 @@
              x:Class="MarketAssistant.Views.Components.Trading.PositionRowView"
              x:DataType="models:PositionInfo">
 
-    <!-- 持仓行：实时监控页与余额详情页共用。
+    <!-- 持仓行：策略运行页的明细区与余额详情页共用。
          数据源为交易所持仓快照（PositionInfo），方向由 IsShort 表达、数量为绝对值。 -->
     <UserControl.Resources>
         <converters:PriceChangeColorConverter x:Key="PnlColorConverter"/>

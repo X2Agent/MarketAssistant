@@ -1,0 +1,317 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:pageVm="using:MarketAssistant.ViewModels"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:tradingPages="using:MarketAssistant.Views.Pages.Trading"
+             xmlns:arbitrageViews="using:MarketAssistant.Views.Components.Arbitrage"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="800"
+             x:Class="MarketAssistant.Views.Pages.Trading.TradingDeskPageView"
+             x:DataType="vm:TradingDeskPageViewModel">
+
+    <!-- 交易台：资产总览、套利雷达、策略运行共用一条页签栏，右侧另有「监控地址」「交易所接入」入口与默认环境标签。
+         下划线页签样式由全局 ButtonStyles.axaml 的 Button.underline-tab 提供。
+         各页签的内容是 ContentControl：ViewModel 第一次选中才创建，之前不会实例化对应的视图；
+         创建后用 IsVisible 切换而不是销毁，输入内容、展开状态与滚动位置在页签间保留。
+         页签内不再重复 PagePadding，外边距统一由本视图提供。 -->
+
+    <Grid Margin="{StaticResource PagePadding}" RowDefinitions="Auto,Auto,*">
+
+        <!-- ===== 页签栏：资产总览 / 套利雷达 / 策略运行 ===== -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderThickness="{StaticResource NoBorderThickness}"
+                CornerRadius="{StaticResource CardCornerRadius}"
+                Margin="{StaticResource BottomMargin}">
+            <Grid ColumnDefinitions="*,Auto" Margin="{StaticResource HorizontalMargin}">
+                <ItemsControl Grid.Column="0" ItemsSource="{Binding Tabs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TradingDeskTabItem">
+                            <Button Classes="underline-tab"
+                                    Content="{Binding Title}"
+                                    Classes.selected="{Binding IsSelected}"
+                                    Command="{Binding $parent[UserControl].((vm:TradingDeskPageViewModel)DataContext).SelectTabCommand}"
+                                    CommandParameter="{Binding Tab}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="{StaticResource SmallSpacing}"
+                            VerticalAlignment="Center">
+                    <!-- 监控地址：添加或删除只读监控地址，与交易所接入同为二级页面入口 -->
+                    <Button Classes="btn-secondary btn-sm"
+                            Content="监控地址"
+                            Command="{Binding OpenWatchAddressesCommand}"
+                            ToolTip.Tip="添加或删除只读监控地址"/>
+
+                    <!-- 交易所接入：配置各交易场所与模式的 API 密钥，并指定默认环境（就是右侧标签显示的那一个），
+                         所以入口与环境标签放在一起，而不是埋进某个页签的折叠卡里 -->
+                    <Button Classes="btn-secondary btn-sm"
+                            Content="交易所接入"
+                            Command="{Binding OpenExchangeConnectionCommand}"
+                            ToolTip.Tip="配置各交易场所与模式的 API 密钥，并指定默认环境（右侧标签显示的就是默认环境）"/>
+
+                    <!-- Hyperliquid 以 USDC 计价：界面里的金额单位仍写 USDT（按 1:1 折算），这里常驻说明；其他环境文本为空，标签不显示 -->
+                    <controls:StatusTag Text="{Binding QuoteAssetNote}" Classes="info"/>
+
+                    <!-- 默认环境：所有页签共用，始终可见。资产总览读取它的余额，策略运行页默认选中它；它不决定订单发往哪里（订单只去所属策略的环境）。
+                         实盘动用真实资金，用红色危险标签；测试网 / Demo 用警告色提示“这里不是真实资金”。 -->
+                    <controls:StatusTag Text="{Binding CurrentTradingModeText}"
+                                        Classes.warning="{Binding IsTestnetTradingMode}"
+                                        Classes.danger="{Binding !IsTestnetTradingMode}"
+                                        ToolTip.Tip="{Binding TradingModeDescription}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===== 孤腿横幅：只在有孤腿时出现，在任何页签上都看得见 =====
+             孤腿是对冲只剩一条腿、带着真实敞口的状态，不该要求用户先点进策略运行页签才发现。
+             对冲组跨越两个环境、不属于任何一个页签或环境，所以横幅挂在页签栏之下、与页签内容同级；
+             「去处理」切到策略运行页签的对冲组分段。没有孤腿（或 A 股没有对冲组）时整行不占空间。 -->
+        <controls:StatusBanner Grid.Row="1"
+                               Severity="Danger"
+                               Message="{Binding HedgeGroups.OrphanBannerText}"
+                               IsVisible="{Binding HedgeGroups.HasOrphans, FallbackValue=False}"
+                               Margin="{StaticResource BottomMargin}">
+            <Button Content="去处理"
+                    Classes="btn-secondary btn-sm"
+                    Command="{Binding ShowOrphanedHedgesCommand}"/>
+        </controls:StatusBanner>
+
+        <!-- ===== 页签内容 ===== -->
+        <Panel Grid.Row="2">
+            <ContentControl Content="{Binding Portfolio}"
+                            IsVisible="{Binding IsPortfolioTabSelected}"/>
+
+            <!-- 套利雷达：页内分段「机会 / 战绩 / 估算与告警」。机会是本次扫描结果（由扫描服务推送，不刷新），
+                 战绩是满足告警条件的资金费类机会满 7 天后的核对，懒创建；
+                 估算与告警是雷达自己的费率、高级假设与告警阈值，与机会共用同一个雷达 ViewModel，只是另一个视图。
+                 分段条沿用全局 period-button 分段胶囊，固定在内容区顶部，雷达页自己的内容各自带滚动。 -->
+            <Grid IsVisible="{Binding IsRadarTabSelected}" RowDefinitions="Auto,*">
+                <Border Grid.Row="0"
+                        HorizontalAlignment="Left"
+                        Margin="{StaticResource BottomMargin}"
+                        Background="{DynamicResource SurfaceVariantBrush}"
+                        CornerRadius="{StaticResource SmallCornerRadius}"
+                        Padding="{StaticResource TinyPadding}">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="机会"
+                                Classes="period-button"
+                                Classes.selected="{Binding IsOpportunitiesSegmentSelected}"
+                                Command="{Binding SelectRadarSegmentCommand}"
+                                CommandParameter="{x:Static vm:RadarSegment.Opportunities}"/>
+                        <Button Content="战绩"
+                                Classes="period-button"
+                                Classes.selected="{Binding IsRadarRecordsSegmentSelected}"
+                                Command="{Binding SelectRadarSegmentCommand}"
+                                CommandParameter="{x:Static vm:RadarSegment.Records}"/>
+                        <Button Content="估算与告警"
+                                Classes="period-button"
+                                Classes.selected="{Binding IsRadarSettingsSegmentSelected}"
+                                Command="{Binding SelectRadarSegmentCommand}"
+                                CommandParameter="{x:Static vm:RadarSegment.Settings}"/>
+                    </StackPanel>
+                </Border>
+
+                <ContentControl Grid.Row="1"
+                                Content="{Binding Radar}"
+                                IsVisible="{Binding IsOpportunitiesSegmentSelected}"/>
+
+                <ContentControl Grid.Row="1"
+                                Content="{Binding RadarRecords}"
+                                IsVisible="{Binding IsRadarRecordsSegmentSelected}"/>
+
+                <ContentControl Grid.Row="1"
+                                Content="{Binding Radar}"
+                                IsVisible="{Binding IsRadarSettingsSegmentSelected}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="pageVm:ArbitrageRadarPageViewModel">
+                            <arbitrageViews:ArbitrageRadarSettingsView/>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </Grid>
+
+            <!-- 策略运行：环境筛选条 + 固定状态条 + 五个分段（策略 / 持仓与挂单 / 成交记录 / 对冲组 / 风控），自上而下四行：
+                 0. 环境筛选条。
+                 1. 状态条（横幅 + 运行状态 + 紧急停止 / 全部平仓 + 资金与风控占用）：不随内容滚动，
+                    在任何分段里紧急动作都一眼可达；它与「持仓与挂单」是同一个 TradeMonitorViewModel 的两个视图。
+                 2. 分段条：沿用全局 period-button 分段胶囊（同套利雷达），右侧是页内的三个次要入口。
+                 3. 分段内容：策略、持仓与对冲组各自带一层 ScrollViewer；成交记录是虚拟化表格，自己滚动，所以不再包 ScrollViewer；
+                    风控是独立分段（头部标明当前环境，表单自己带滚动与钉底保存栏），与策略分段共用同一个 StrategyConfigViewModel；
+                    对冲组是全部环境的对冲仓位与复盘，不随环境筛选条切换。
+                 五个分段随页签一次创建，用 IsVisible 切换，输入内容、展开状态与滚动位置在分段间保留。
+                 策略区加载失败的浮层只在策略与风控分段自己的位置出现，不会盖住状态条，紧急停止必须一直可点。
+                 交易场所、模式与 API 密钥不在这页：它们是页签栏右侧「交易所接入」二级页面。 -->
+            <Grid IsVisible="{Binding IsRunTabSelected}" RowDefinitions="Auto,Auto,Auto,*">
+
+                <!-- 环境筛选条：策略运行按交易环境分组，每个环境有自己的策略、持仓、成交与风控，彼此并行、互不影响。
+                     默认环境排第一并默认选中；其余是已配置交易所的环境。下方的状态条、各分段（对冲组除外）与风控头部都跟随选中的环境。 -->
+                <Grid Grid.Row="0"
+                      ColumnDefinitions="Auto,Auto,*"
+                      Margin="{StaticResource BottomMargin}">
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource SurfaceVariantBrush}"
+                            CornerRadius="{StaticResource SmallCornerRadius}"
+                            Padding="{StaticResource TinyPadding}">
+                        <ItemsControl ItemsSource="{Binding RunGroups}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TradingRunGroup">
+                                    <Button Classes="period-button"
+                                            Content="{Binding ChipText}"
+                                            Classes.selected="{Binding IsSelected}"
+                                            Command="{Binding $parent[UserControl].((vm:TradingDeskPageViewModel)DataContext).SelectRunGroupCommand}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip.Tip="{Binding Description}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+
+                    <!-- 选中环境的资金性质：实盘动用真实资金，用红色危险标签；测试网 / Demo 用警告色提示“这里不是真实资金” -->
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="{StaticResource SmallSpacing}"
+                                Margin="{StaticResource LeftMargin}"
+                                VerticalAlignment="Center">
+                        <controls:StatusTag Text="实盘 · 真实资金"
+                                            Classes="danger"
+                                            IsVisible="{Binding !SelectedRunGroup.IsTestnet}"/>
+                        <controls:StatusTag Text="虚拟资金"
+                                            Classes="warning"
+                                            IsVisible="{Binding SelectedRunGroup.IsTestnet}"/>
+                        <controls:StatusTag Text="{Binding SelectedRunGroup.QuoteAssetNote}" Classes="info"/>
+                    </StackPanel>
+                </Grid>
+
+                <ContentControl Grid.Row="1"
+                                Margin="{StaticResource BottomMargin}"
+                                Content="{Binding TradeMonitor}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:TradeMonitorViewModel">
+                            <tradingPages:TradeMonitorStatusView/>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+
+                <Grid Grid.Row="2"
+                      ColumnDefinitions="Auto,*,Auto"
+                      Margin="{StaticResource BottomMargin}">
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource SurfaceVariantBrush}"
+                            CornerRadius="{StaticResource SmallCornerRadius}"
+                            Padding="{StaticResource TinyPadding}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="策略"
+                                    Classes="period-button"
+                                    Classes.selected="{Binding IsRunStrategiesSegmentSelected}"
+                                    Command="{Binding SelectRunSegmentCommand}"
+                                    CommandParameter="{x:Static vm:RunSegment.Strategies}"/>
+                            <Button Content="持仓与挂单"
+                                    Classes="period-button"
+                                    Classes.selected="{Binding IsRunPositionsSegmentSelected}"
+                                    Command="{Binding SelectRunSegmentCommand}"
+                                    CommandParameter="{x:Static vm:RunSegment.Positions}"/>
+                            <Button Content="成交记录"
+                                    Classes="period-button"
+                                    Classes.selected="{Binding IsRunRecordsSegmentSelected}"
+                                    Command="{Binding SelectRunSegmentCommand}"
+                                    CommandParameter="{x:Static vm:RunSegment.Records}"/>
+                            <Button Content="对冲组"
+                                    Classes="period-button"
+                                    Classes.selected="{Binding IsRunHedgesSegmentSelected}"
+                                    Command="{Binding SelectRunSegmentCommand}"
+                                    CommandParameter="{x:Static vm:RunSegment.Hedges}"
+                                    ToolTip.Tip="跨两个交易环境的对冲仓位与复盘，不随上方的环境筛选变化"/>
+                            <Button Content="风控"
+                                    Classes="period-button"
+                                    Classes.selected="{Binding IsRunRiskSegmentSelected}"
+                                    Command="{Binding SelectRunSegmentCommand}"
+                                    CommandParameter="{x:Static vm:RunSegment.Risk}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 页内次要入口：余额是跳转，刷新读取交易所账户、持仓、挂单与风控占用。
+                         都不是任何分段的主操作，用 ghost，让分段条左侧的胶囊保持唯一的视觉重点。
+                         告警不在这里放入口：主导航已有「告警」页（带未读徽标） -->
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="{StaticResource TinySpacing}"
+                                VerticalAlignment="Center">
+                        <Button Classes="btn-ghost btn-sm"
+                                Content="余额详情"
+                                Command="{Binding TradeMonitor.ShowBalanceDetailCommand}"/>
+                        <Button Classes="btn-ghost btn-sm"
+                                Content="刷新"
+                                Command="{Binding TradeMonitor.RefreshCommand}"
+                                ToolTip.Tip="重新读取总资产、持仓、挂单与风控占用"/>
+                    </StackPanel>
+                </Grid>
+
+                <Panel Grid.Row="3">
+                    <ScrollViewer IsVisible="{Binding IsRunStrategiesSegmentSelected}">
+                        <ContentControl Content="{Binding StrategyConfig}"/>
+                    </ScrollViewer>
+
+                    <ScrollViewer IsVisible="{Binding IsRunPositionsSegmentSelected}">
+                        <ContentControl Content="{Binding TradeMonitor}">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate x:DataType="vm:TradeMonitorViewModel">
+                                    <tradingPages:TradeMonitorDetailView/>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                    </ScrollViewer>
+
+                    <ContentControl Content="{Binding TradeHistory}"
+                                    IsVisible="{Binding IsRunRecordsSegmentSelected}"/>
+
+                    <ScrollViewer IsVisible="{Binding IsRunHedgesSegmentSelected}">
+                        <ContentControl Content="{Binding HedgeGroups}"/>
+                    </ScrollViewer>
+
+                    <!-- 风控：同一环境所有策略共用的限额。风控按交易环境分区存储、保存只写所选环境，
+                         所以头部先标明环境（标签与页签栏右侧的是同一套）与生效时机，再放表单 -->
+                    <Grid IsVisible="{Binding IsRunRiskSegmentSelected}" RowDefinitions="Auto,*">
+                        <StackPanel Grid.Row="0"
+                                    Margin="{StaticResource BottomMargin}"
+                                    Spacing="{StaticResource TinySpacing}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <TextBlock Classes="card-title" Text="风控设置" VerticalAlignment="Center"/>
+                                <controls:StatusTag Text="{Binding SelectedRunGroup.DisplayName}"
+                                                    Classes.warning="{Binding SelectedRunGroup.IsTestnet}"
+                                                    Classes.danger="{Binding !SelectedRunGroup.IsTestnet}"
+                                                    ToolTip.Tip="{Binding SelectedRunGroup.Description}"/>
+                            </StackPanel>
+                            <TextBlock Classes="caption"
+                                       TextWrapping="Wrap"
+                                       Text="这是所选环境的限额：按环境分别保存，该环境的所有策略共用，保存后下一笔订单起生效。"/>
+                        </StackPanel>
+
+                        <ContentControl Grid.Row="1" Content="{Binding StrategyConfig}">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate x:DataType="vm:StrategyConfigViewModel">
+                                    <tradingPages:RiskSettingsView/>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                    </Grid>
+                </Panel>
+            </Grid>
+        </Panel>
+    </Grid>
+</UserControl>

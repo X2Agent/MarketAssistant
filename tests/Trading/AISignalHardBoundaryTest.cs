@@ -1,3 +1,4 @@
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Applications.AlertCenter;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Infrastructure.Factories;
@@ -22,7 +23,7 @@ public sealed class AISignalHardBoundaryTest
     public async Task StopLoss_Triggered_ShouldCloseInverse_AndCompleteStrategy_AndRestoreSide()
     {
         var tradeExecutor = new Mock<TradeExecutor>(
-            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!, null!);
+            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!);
         var strategyService = new Mock<TradingStrategyService>(null!);
         var (executor, strategy) = CreateExecutor(
             tradeExecutor, strategyService.Object, hasPosition: true,
@@ -46,7 +47,7 @@ public sealed class AISignalHardBoundaryTest
     public async Task StopLoss_Triggered_WithoutPosition_ShouldCompleteWithoutOrdering()
     {
         var tradeExecutor = new Mock<TradeExecutor>(
-            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!, null!);
+            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!);
         var strategyService = new Mock<TradingStrategyService>(null!);
         var (executor, strategy) = CreateExecutor(
             tradeExecutor, strategyService.Object, hasPosition: false,
@@ -74,7 +75,7 @@ public sealed class AISignalHardBoundaryTest
     public async Task StopLoss_Triggered_CloseFailed_StrategyShouldStayActive()
     {
         var tradeExecutor = new Mock<TradeExecutor>(
-            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!, null!);
+            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!);
         var strategyService = new Mock<TradingStrategyService>(null!);
         var (executor, strategy) = CreateExecutor(
             tradeExecutor, strategyService.Object, hasPosition: true,
@@ -98,7 +99,7 @@ public sealed class AISignalHardBoundaryTest
     public async Task StopLoss_PositionSnapshotFails_ShouldFailWithoutCompletingOrOrdering()
     {
         var tradeExecutor = new Mock<TradeExecutor>(
-            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!, null!);
+            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!);
         var strategyService = new Mock<TradingStrategyService>(null!);
         var (executor, strategy) = CreateExecutor(
             tradeExecutor, strategyService.Object, hasPosition: true,
@@ -124,7 +125,7 @@ public sealed class AISignalHardBoundaryTest
     public async Task ExecuteAsync_InvalidParameters_ShouldPauseAlertOnce_AndNotTouchExchange(string? customParams)
     {
         var tradeExecutor = new Mock<TradeExecutor>(
-            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!, null!);
+            null!, null!, null!, NullLogger<TradeExecutor>.Instance, null!, null!);
         var strategyService = new Mock<TradingStrategyService>(null!);
         var raisedAlerts = new List<AlertEvent>();
         var alertCenter = new Mock<IAlertCenterService>();
@@ -186,7 +187,7 @@ public sealed class AISignalHardBoundaryTest
             CustomParams = "{}"
         };
 
-        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        var portfolioService = new Mock<CryptoPortfolioService>(null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
         var positionsSetup = portfolioService
             .Setup(service => service.GetCurrentPositionsAsync(It.IsAny<CancellationToken>()));
         if (positionQueryError != null)
@@ -222,7 +223,7 @@ public sealed class AISignalHardBoundaryTest
         var settingService = new Mock<IUserSettingService>();
         settingService.SetupGet(service => service.CurrentSetting).Returns(new UserSetting());
 
-        var dataService = new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance);
+        var dataService = new Mock<TradingDataService>(TradingRuntimeTestKit.TestEnvironment, NullLogger<TradingDataService>.Instance);
         dataService.Setup(d => d.GetUnsettledTradeRecordsAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         // 方向解析走本地账本（ResolveIsLongPositionAsync）：有持仓时必须提供带 StrategyId 的多头行，
         // 否则方向回退到 strategy.Side；无持仓时返回空列表走 Side 兜底
@@ -240,10 +241,12 @@ public sealed class AISignalHardBoundaryTest
             new AnalysisReportCache(new MarketContext(settingService.Object, Mock.Of<IServiceProvider>())),
             tradeExecutor.Object,
             new ShadowTradingService(
-                new Mock<TradingDataService>(null!, NullLogger<TradingDataService>.Instance).Object,
+                new Mock<TradingDataService>(TradingRuntimeTestKit.TestEnvironment, NullLogger<TradingDataService>.Instance).Object,
                 NullLogger<ShadowTradingService>.Instance),
             alertEvaluator ?? new SignalAlertEvaluator(
                 Mock.Of<IAlertCenterService>(), NullLogger<SignalAlertEvaluator>.Instance),
+            Mock.Of<ITradingExecutionTools>(),
+            Mock.Of<IStrategyTools>(),
             NullLogger<AISignalStrategyExecutor>.Instance);
 
         return (executor, strategy);

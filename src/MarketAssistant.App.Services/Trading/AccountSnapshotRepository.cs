@@ -1,4 +1,4 @@
-using MarketAssistant.Infrastructure.Core;
+using MarketAssistant.Trading.Models;
 
 namespace MarketAssistant.Services.Trading;
 
@@ -7,8 +7,8 @@ namespace MarketAssistant.Services.Trading;
 /// </summary>
 internal sealed class AccountSnapshotRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, environment, logger)
+    TradingEnvironment environment,
+    Microsoft.Extensions.Logging.ILogger logger) : TradingEnvironmentRepositoryBase(schema, environment, logger)
 {
 
     /// <summary>
@@ -27,7 +27,7 @@ internal sealed class AccountSnapshotRepository(
                 total_value_usdt = @value,
                 snapshot_at = @snapshotAt
             """;
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@date", today);
         cmd.Parameters.AddWithValue("@value", ToDb(totalValueUsdt));
         cmd.Parameters.AddWithValue("@snapshotAt", DateTime.UtcNow.ToString("O"));
@@ -47,7 +47,7 @@ internal sealed class AccountSnapshotRepository(
         // snapshot_at 统一为 "O" 格式 UTC 字符串，字典序与时间序一致，可直接比较
         var where = since.HasValue ? " AND snapshot_at >= @since" : "";
         cmd.CommandText = $"SELECT MAX(CAST(total_value_usdt AS REAL)) FROM account_snapshots WHERE environment = @environment{where}";
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         if (since.HasValue)
             cmd.Parameters.AddWithValue("@since", since.Value.ToString("O"));
         var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);

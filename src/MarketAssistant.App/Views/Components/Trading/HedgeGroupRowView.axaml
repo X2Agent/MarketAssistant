@@ -1,0 +1,150 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:converters="using:MarketAssistant.Converters"
+             mc:Ignorable="d" d:DesignWidth="760"
+             x:Class="MarketAssistant.Views.Components.Trading.HedgeGroupRowView"
+             x:DataType="vm:HedgeGroupRowViewModel">
+
+    <!-- 对冲组行：持有中与已结束共用同一份标记，已结束的组多一排复盘数字（净盈亏、雷达预期对比实际）。
+         操作按钮的命令由对冲组页注入到行 ViewModel，参数是本行；确认框在命令里，这里不绕过。
+         读数里的盈亏数字沿用全应用的涨跌配色（红涨绿跌），由转换器按主题解析。 -->
+    <UserControl.Resources>
+        <converters:PriceChangeColorConverter x:Key="PnlColorConverter"/>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource SurfaceVariantBrush}"
+            BorderThickness="{StaticResource NoBorderThickness}"
+            CornerRadius="{StaticResource TinyCornerRadius}"
+            Padding="{StaticResource SmallCardPadding}"
+            Margin="{StaticResource TinyBottomMargin}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource DefaultSpacing}">
+
+            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
+                <!-- 标识：标的 + 类型 + 状态（持有中绿、进行中橙、孤腿与开仓失败红、已平仓中性） -->
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="{StaticResource BodySmFontSize}"
+                               FontWeight="{DynamicResource WeightTitle}"
+                               VerticalAlignment="Center"/>
+                    <controls:StatusTag Text="{Binding StateText}"
+                                        Classes.success="{Binding IsOpen}"
+                                        Classes.warning="{Binding IsInProgress}"
+                                        Classes.danger="{Binding NeedsAttention}"/>
+                </StackPanel>
+
+                <WrapPanel Classes="meta">
+                    <TextBlock Text="{Binding NotionalText}"/>
+                    <TextBlock>
+                        <Run Text=" · "/><Run Text="{Binding PeriodText}"/>
+                    </TextBlock>
+                </WrapPanel>
+
+                <!-- 两条腿：环境与方向对齐成列（共享列宽），明细可换行 -->
+                <ItemsControl ItemsSource="{Binding Legs}" Grid.IsSharedSizeScope="True">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:HedgeLegRow">
+                            <Grid ColumnSpacing="{StaticResource DefaultSpacing}"
+                                  Margin="{StaticResource TinyBottomMargin}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="HedgeLegHead"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0"
+                                            Orientation="Horizontal"
+                                            Spacing="{StaticResource SmallSpacing}"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Classes="body-sm"
+                                               Text="{Binding EnvironmentText}"
+                                               VerticalAlignment="Center"/>
+                                    <controls:StatusTag Text="多" Classes="bullish" IsVisible="{Binding !IsShort}"/>
+                                    <controls:StatusTag Text="空" Classes="bearish" IsVisible="{Binding IsShort}"/>
+                                    <controls:StatusTag Text="{Binding StatusText}"
+                                                        Classes.success="{Binding IsHeld}"
+                                                        Classes.warning="{Binding NeedsAttention}"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           Classes="caption"
+                                           Text="{Binding DetailText}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- 持有中的实时读数：监控每分钟读一次；开仓进行中的组还没有读数，整排不显示 -->
+                <WrapPanel Classes="meta" IsVisible="{Binding HasSnapshot}">
+                    <TextBlock>
+                        <Run Text="浮动盈亏 "/><Run Text="{Binding UnrealizedPnlText}"
+                                                  Foreground="{Binding UnrealizedPnlUsd, Converter={StaticResource PnlColorConverter}}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · 净敞口 "/><Run Text="{Binding NetExposureText}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · 距强平 "/><Run Text="{Binding LiquidationDistanceText}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · 当前资金费年化 "/><Run Text="{Binding CarryText}"
+                                                              Foreground="{Binding CarryAnnualizedPercent, Converter={StaticResource PnlColorConverter}}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · 累计资金费 "/><Run Text="{Binding FundingText}"
+                                                          Foreground="{Binding FundingCollectedUsd, Converter={StaticResource PnlColorConverter}}"/>
+                    </TextBlock>
+                </WrapPanel>
+
+                <!-- 已平仓的复盘：净盈亏含手续费与资金费；雷达预期与本组实际并排，回答“雷达说的和实际赚的差多少” -->
+                <WrapPanel Classes="meta" IsVisible="{Binding IsClosed}">
+                    <TextBlock>
+                        <Run Text="净盈亏 "/><Run Text="{Binding NetPnlText}"
+                                                 Foreground="{Binding NetPnlUsd, Converter={StaticResource PnlColorConverter}}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · "/><Run Text="{Binding RadarVersusActualText}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · "/><Run Text="{Binding FeesText}"/>
+                    </TextBlock>
+                    <TextBlock>
+                        <Run Text=" · 资金费 "/><Run Text="{Binding FundingText}"
+                                                      Foreground="{Binding FundingCollectedUsd, Converter={StaticResource PnlColorConverter}}"/>
+                    </TextBlock>
+                </WrapPanel>
+                <TextBlock Classes="caption"
+                           TextWrapping="Wrap"
+                           IsVisible="{Binding ExitReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <Run Text="平仓原因："/><Run Text="{Binding ExitReason}"/>
+                </TextBlock>
+
+                <!-- 状态备注：孤腿的原因、被强平或手动平掉的腿、人工处理说明 -->
+                <TextBlock Classes="caption"
+                           TextWrapping="Wrap"
+                           Text="{Binding StateNote}"
+                           IsVisible="{Binding StateNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1"
+                        Spacing="{StaticResource TinySpacing}"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Right">
+                <Button Classes="btn-danger btn-sm"
+                        Content="{Binding CloseButtonText}"
+                        Command="{Binding CloseCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding CanClose}"
+                        ToolTip.Tip="用市价单把仍持有的腿全部平掉（只减仓），平仓前会列出将平掉的腿并要求确认"/>
+                <Button Classes="btn-secondary btn-sm"
+                        Content="已手动处理"
+                        Command="{Binding ResolveCommand}"
+                        CommandParameter="{Binding}"
+                        IsVisible="{Binding IsOrphaned}"
+                        ToolTip.Tip="已在交易所处理完这个组的持仓后使用；系统会再向交易所核对一次，仍有持仓会被拒绝"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

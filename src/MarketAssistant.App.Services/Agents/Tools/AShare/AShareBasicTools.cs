@@ -78,7 +78,7 @@ public sealed class AShareBasicTools(
                 VolumeRatio = raw.VolumeRatio,
                 EntrustRatio = raw.EntrustRate
             };
-        }, cancellationToken);
+        }, cancellationToken, evidenceSource: "财联社");
     }
 
     [Description("根据股票代码获取上市公司基本面信息，包括公司简介、主营业务、所属行业等")]

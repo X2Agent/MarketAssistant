@@ -1,10 +1,7 @@
 using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.Assets;
 using MarketAssistant.Applications.Assets.Models;
-using MarketAssistant.Infrastructure.Core;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Data.Sqlite;
 using static MarketAssistant.Infrastructure.Core.CryptoSymbolConverter;
 
 namespace MarketAssistant.Applications.Favorites;
@@ -16,7 +13,8 @@ namespace MarketAssistant.Applications.Favorites;
 public sealed class FavoriteService(
     [ServiceKey] MarketType marketType,
     IServiceProvider serviceProvider,
-    ILogger<FavoriteService> logger) : SqliteServiceBase(logger), IFavoriteService
+    ILogger<FavoriteService> logger,
+    string? dbPath = null) : SqliteServiceBase(logger, dbPath), IFavoriteService
 {
     private readonly IAssetInfoService _assetInfoService = serviceProvider.GetRequiredKeyedService<IAssetInfoService>(marketType);
     private readonly ILogger<FavoriteService> _logger = logger;
@@ -49,11 +47,14 @@ public sealed class FavoriteService(
         // 与归一化后的查询（大写、无前缀）无法匹配，导致详情页收藏状态判定失败。
         // 顺序：先按归一化后的键去重（保留最早一条），再统一大写，最后剥离 A 股交易所前缀。
         // BJ 与 SH/SZ 同规则：前缀剥离逻辑统一在 StockSymbolConverter，此处保持同步。
+        // 链上代币键（含 ':'）的地址大小写有意义（Solana base58 区分大小写），每次启动都不得被大写或按大写去重。
         await using var migrateCmd = conn.CreateCommand();
         migrateCmd.CommandText = """
             DELETE FROM favorite_assets
-            WHERE id NOT IN (SELECT MIN(id) FROM favorite_assets GROUP BY UPPER(code), market_type);
-            UPDATE favorite_assets SET code = UPPER(code);
+            WHERE id NOT IN (
+                SELECT MIN(id) FROM favorite_assets
+                GROUP BY CASE WHEN INSTR(code, ':') > 0 THEN code ELSE UPPER(code) END, market_type);
+            UPDATE favorite_assets SET code = UPPER(code) WHERE INSTR(code, ':') = 0;
             UPDATE favorite_assets SET code = SUBSTR(code, 3)
             WHERE market_type = 0 AND SUBSTR(code, 1, 2) IN ('SH', 'SZ', 'BJ');
             """;
@@ -71,7 +72,8 @@ public sealed class FavoriteService(
             }
         }
 
-        var seenCryptoCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 规范化后的键已定型（币安交易对大写、链上代币地址按规则），按序比较即可；忽略大小写会把仅大小写不同的 Solana 地址误判为重复
+        var seenCryptoCodes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (id, rawCode) in cryptoRows)
         {
             var normalizedCode = FavoriteCodeNormalizer.Normalize(rawCode, MarketType.Crypto);
@@ -129,7 +131,7 @@ public sealed class FavoriteService(
         await using var conn = await OpenConnectionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            DELETE FROM favorite_assets WHERE UPPER(code) = @code AND market_type = @marketType
+            DELETE FROM favorite_assets WHERE (code = @code OR UPPER(code) = @code) AND market_type = @marketType
             """;
         cmd.Parameters.AddWithValue("@code", code);
         cmd.Parameters.AddWithValue("@marketType", (int)_marketType);
@@ -152,7 +154,7 @@ public sealed class FavoriteService(
         await using var conn = await OpenConnectionAsync(cancellationToken);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT COUNT(1) FROM favorite_assets WHERE UPPER(code) = @code AND market_type = @marketType
+            SELECT COUNT(1) FROM favorite_assets WHERE (code = @code OR UPPER(code) = @code) AND market_type = @marketType
             """;
         cmd.Parameters.AddWithValue("@code", code);
         cmd.Parameters.AddWithValue("@marketType", (int)_marketType);

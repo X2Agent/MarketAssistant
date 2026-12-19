@@ -41,6 +41,64 @@ public sealed class ConditionOrderLegTest
 
     [TestMethod]
     [TestCategory("Unit")]
+    public void ClientOrderId_OverVenueLimit_ShouldUseStableShortTokenAndNeverTruncate()
+    {
+        // OKX 的 clOrdId 上限 32：GUID 策略 ID 生成的 35 字符装不下。
+        // 必须改短标识（MC + 16 + 1 = 19），而不是截断——截断会让不同策略碰撞到同一个 ID。
+        var strategyId = Guid.NewGuid().ToString("N");
+
+        var okxId = TradeExecutor.BuildConditionOrderClientOrderId(strategyId, ConditionOrderLeg.Stop, maxLength: 32);
+
+        Assert.IsLessThanOrEqualTo(32, okxId.Length);
+        Assert.AreEqual("MC", okxId[..2]);
+        Assert.AreEqual('S', okxId[^1]);
+        Assert.AreEqual(19, okxId.Length, "MC + 16 位短标识 + 腿别");
+        Assert.AreNotEqual(TradeExecutor.BuildConditionOrderClientOrderId(strategyId, ConditionOrderLeg.Stop, 36), okxId);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void ShortStrategyToken_ShouldBeStableAcrossCalls()
+    {
+        // 用 SHA-256 而不是 string.GetHashCode：后者跨进程不稳定，重启后对账会匹配不上既有挂单
+        var strategyId = "ai-strategy-abc";
+        var first = TradeExecutor.ShortStrategyToken(strategyId);
+        var second = TradeExecutor.ShortStrategyToken(strategyId);
+
+        Assert.AreEqual(first, second);
+        Assert.AreEqual(16, first.Length);
+        Assert.AreNotEqual(first, TradeExecutor.ShortStrategyToken("ai-strategy-abd"), "不同策略必须得到不同短标识");
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void ParseClientOrderId_ShouldMapShortTokenBackToRealStrategyId()
+    {
+        // 短标识不可逆：必须靠候选策略集合正向匹配，否则孤儿单清理会把活跃策略的单当孤儿撤掉
+        var strategyId = Guid.NewGuid().ToString("N");
+        var shortId = TradeExecutor.BuildConditionOrderClientOrderId(strategyId, ConditionOrderLeg.TakeProfit, 32);
+
+        var (parsed, leg) = ExchangeConditionOrderService.ParseClientOrderId(shortId, [strategyId]);
+
+        Assert.AreEqual(strategyId, parsed, "必须还原成真实策略 ID，而不是短标识本身");
+        Assert.AreEqual(ConditionOrderLeg.TakeProfit, leg);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
+    public void ParseClientOrderId_UnknownToken_ShouldReturnTokenSoOrphanCleanupCanAct()
+    {
+        // 策略已删除时它不在候选集合里：必须返回原始 token（而非 null），
+        // 否则孤儿单会被当成"非本应用的单"漏撤，保护性挂单永久留在交易所
+        var (parsed, leg) = ExchangeConditionOrderService.ParseClientOrderId(
+            "MCdeleted-strategyS", knownStrategyIds: [Guid.NewGuid().ToString("N")]);
+
+        Assert.AreEqual("deleted-strategy", parsed);
+        Assert.AreEqual(ConditionOrderLeg.Stop, leg);
+    }
+
+    [TestMethod]
+    [TestCategory("Unit")]
     public void ParseClientOrderId_ShouldRecoverStrategyAndLeg()
     {
         var (stopStrategy, stopLeg) = ExchangeConditionOrderService.ParseClientOrderId("MCstrategy-1S");

@@ -23,9 +23,13 @@ public static class MarkdownReportExporter
         sb.AppendLine($"# {EscapeInline(report.AssetSymbol)} 投资分析报告");
         sb.AppendLine();
         sb.AppendLine($"> 生成时间：{report.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm}");
+        sb.AppendLine("> 评级、评分、目标价与操作建议均为 AI 推断；关键指标为模型从工具结果提取的摘录，未经独立核验。");
         sb.AppendLine();
 
-        sb.AppendLine("## 综合评级");
+        AppendReliabilitySection(sb, report);
+        AppendRunEvidenceSection(sb, report.RunEvidence);
+
+        sb.AppendLine("## 综合评级（AI 推断）");
         sb.AppendLine();
         sb.AppendLine($"| 指标 | 值 |");
         sb.AppendLine($"|------|------|");
@@ -38,7 +42,7 @@ public static class MarkdownReportExporter
         sb.AppendLine($"| 置信度 | {cr.ConfidencePercentage:F0}% |");
         sb.AppendLine();
 
-        sb.AppendLine("## 各维度评分");
+        sb.AppendLine("## 各维度评分（AI 推断）");
         sb.AppendLine();
         var ds = cr.DimensionScores;
         sb.AppendLine($"| 维度 | 评分 |");
@@ -76,7 +80,7 @@ public static class MarkdownReportExporter
 
         if (cr.KeyIndicators is { Count: > 0 })
         {
-            sb.AppendLine("## 关键指标");
+            sb.AppendLine("## 关键指标（AI 从工具结果摘录，未独立核验）");
             sb.AppendLine();
             sb.AppendLine("| 来源 | 类别 | 指标 | 值 | 信号 | 建议 |");
             sb.AppendLine("|------|------|------|------|------|------|");
@@ -87,7 +91,6 @@ public static class MarkdownReportExporter
             sb.AppendLine();
         }
 
-        AppendQualityMetricsSection(sb, cr.QualityMetrics);
         AppendAnalystMessagesSection(sb, report.AnalystMessages);
 
         if (!string.IsNullOrWhiteSpace(cr.Summary))
@@ -117,43 +120,90 @@ public static class MarkdownReportExporter
         sb.AppendLine();
     }
 
-    private static void AppendQualityMetricsSection(StringBuilder sb, AnalysisQualityMetrics qm)
+    private static void AppendReliabilitySection(StringBuilder sb, MarketAnalysisReport report)
     {
-        if (qm is null) return;
-        if (qm.DataCompletenessPercent <= 0 && qm.AnalystConsensusPercent <= 0
-            && string.IsNullOrWhiteSpace(qm.LimitationsNote)
-            && qm.MissingDataDimensions is not { Count: > 0 })
-        {
-            return;
-        }
+        var qm = report.CoordinatorResult.QualityMetrics;
+        var failures = report.RunEvidence?.FailedAnalysts is { Count: > 0 } recordedFailures
+            ? recordedFailures
+            : ReportReliabilityNotes.ExtractFailedAnalysts(report.AnalystMessages);
+        var hasRunRecords = report.AnalystMessages.Count > 0;
+        var hasAiAssessment = qm.DataCompletenessPercent > 0 || qm.AnalystConsensusPercent > 0
+            || !string.IsNullOrWhiteSpace(qm.LimitationsNote)
+            || qm.MissingDataDimensions is { Count: > 0 };
 
-        sb.AppendLine("## 分析质量自评估");
+        sb.AppendLine("## 数据可信度与局限");
         sb.AppendLine();
-        sb.AppendLine("| 指标 | 值 |");
-        sb.AppendLine("|------|------|");
-        sb.AppendLine($"| 质量等级 | {EscapeTableCell(GetQualityLevelText(qm.OverallQualityLevel))} |");
-        sb.AppendLine($"| 数据完整度 | {qm.DataCompletenessPercent}% |");
-        sb.AppendLine($"| 分析师一致性 | {qm.AnalystConsensusPercent}% |");
-        sb.AppendLine();
-
-        if (qm.MissingDataDimensions is { Count: > 0 })
+        if (failures.Count > 0)
         {
-            sb.AppendLine("**缺失的数据维度：**");
+            sb.AppendLine("**程序记录：以下分析师未完成，其结论缺失。**");
             sb.AppendLine();
-            foreach (var dim in qm.MissingDataDimensions)
+            foreach (var failure in failures)
+                sb.AppendLine($"- {EscapeInline(failure)}");
+        }
+        else if (hasRunRecords)
+        {
+            sb.AppendLine("程序未在本次分析师运行消息中发现失败标记；这不代表行情、财务或新闻数据完整。");
+        }
+        else
+        {
+            sb.AppendLine("历史报告未保留完整运行记录，无法确认是否有分析师失败。");
+        }
+        sb.AppendLine();
+
+        if (hasAiAssessment)
+        {
+            sb.AppendLine("### AI 自评质量与缺口（未经程序独立核验）");
+            sb.AppendLine();
+            if (qm.DataCompletenessPercent > 0 || qm.AnalystConsensusPercent > 0)
             {
-                sb.AppendLine($"- {EscapeInline(dim)}");
+                sb.AppendLine($"- AI 自评数据完整度：{qm.DataCompletenessPercent}%");
+                sb.AppendLine($"- AI 自评分析师一致性：{qm.AnalystConsensusPercent}%");
+                sb.AppendLine($"- AI 自评质量等级：{EscapeInline(GetQualityLevelText(qm.OverallQualityLevel))}");
+            }
+
+            if (qm.MissingDataDimensions is { Count: > 0 })
+            {
+                sb.AppendLine();
+                sb.AppendLine("**以下数据维度由 AI 自评缺失：**");
+                sb.AppendLine();
+                foreach (var dim in qm.MissingDataDimensions)
+                    sb.AppendLine($"- {EscapeInline(dim)}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(qm.LimitationsNote))
+            {
+                sb.AppendLine();
+                sb.AppendLine("**AI 自评局限：**");
+                sb.AppendLine();
+                sb.AppendLine(EscapeInline(qm.LimitationsNote));
             }
             sb.AppendLine();
         }
+    }
 
-        if (!string.IsNullOrWhiteSpace(qm.LimitationsNote))
+    private static void AppendRunEvidenceSection(StringBuilder sb, AnalysisRunEvidence? evidence)
+    {
+        if (evidence is null)
+            return;
+
+        sb.AppendLine("## 运行记录");
+        sb.AppendLine();
+        sb.AppendLine($"- 分析开始：{evidence.StartedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"- 耗时：{evidence.Elapsed.TotalSeconds:F1} 秒");
+        if (evidence.Models.Count > 0)
         {
-            sb.AppendLine("**分析局限性：**");
-            sb.AppendLine();
-            sb.AppendLine(EscapeInline(qm.LimitationsNote));
-            sb.AppendLine();
+            sb.AppendLine("- 实际模型：");
+            foreach (var model in evidence.Models)
+                sb.AppendLine($"  - {EscapeInline(model.Role)}：{EscapeInline(model.ProviderId)} / {EscapeInline(model.ModelId)}");
         }
+        if (evidence.Tools is { Count: > 0 })
+        {
+            sb.AppendLine("- 工具调用：");
+            foreach (var tool in evidence.Tools)
+                sb.AppendLine($"  - {EscapeInline(tool.Source ?? "来源未记录")} · {EscapeInline(tool.Tool)} · 最近调用结束 {tool.LastCompletedAtUtc.ToLocalTime():HH:mm:ss} · 完成 {tool.CompletedCount} / 失败 {tool.FailedCount}");
+        }
+        sb.AppendLine("- 工具调用结束时间不是行情发布时间，不能证明数据新鲜度；未记录的来源保持未知。");
+        sb.AppendLine();
     }
 
     private static void AppendAnalystMessagesSection(StringBuilder sb, List<ChatMessage>? messages)

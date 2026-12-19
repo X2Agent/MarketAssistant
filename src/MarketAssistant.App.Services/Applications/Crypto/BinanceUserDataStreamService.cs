@@ -1,8 +1,8 @@
 using System.Net.Http.Json;
 using System.Net.WebSockets;
-using System.Text;
 using System.Text.Json;
 using MarketAssistant.Services.Trading;
+using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
 
@@ -10,18 +10,19 @@ namespace MarketAssistant.Applications.Crypto;
 
 /// <summary>
 /// 币安现货用户数据流服务：通过 ListenKey 建立 WebSocket，实时推送订单成交回报与账户余额变动。
-/// 仅对现货模式（实盘现货 / 现货 Demo）生效；合约模式不启动。
+/// 实例绑定一个固定环境，仅对现货模式（实盘现货 / 现货 Demo）生效；合约模式不启动。
 /// ListenKey 无需签名，仅需 X-MBX-APIKEY 头，每 30 分钟 PUT 续期，关闭时 DELETE 释放。
 /// </summary>
-public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
+public sealed class BinanceUserDataStreamService : IOrderUpdateStream, IAsyncDisposable, IDisposable
 {
-    private const string WsBaseUrl = "wss://stream.binance.com:9443/ws/";
+    private const string LiveWsBaseUrl = "wss://stream.binance.com:9443/ws/";
+    private const string DemoWsBaseUrl = "wss://demo-stream.binance.com/ws/";
     private const string ListenKeyEndpoint = "/api/v3/userDataStream";
     private static readonly TimeSpan KeepaliveInterval = TimeSpan.FromMinutes(30);
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ITradingCredentialStore _credentialStore;
-    private readonly TradingEnvironmentService _environmentService;
+    private readonly TradingEnvironment _environment;
     private readonly ILogger<BinanceUserDataStreamService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -32,23 +33,19 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
     private Timer? _keepaliveTimer;
     private bool _running;
 
-    /// <summary>收到订单状态变更回报时触发。</summary>
-    public event Action<ExecutionReport>? OrderUpdate;
-
+    /// <inheritdoc />
+    public event Action<OrderChange>? OrderChanged;
 
     public BinanceUserDataStreamService(
         IHttpClientFactory httpClientFactory,
         ITradingCredentialStore credentialStore,
-        TradingEnvironmentService environmentService,
+        TradingEnvironment environment,
         ILogger<BinanceUserDataStreamService> logger)
     {
         _httpClientFactory = httpClientFactory;
         _credentialStore = credentialStore;
-        _environmentService = environmentService;
+        _environment = environment;
         _logger = logger;
-
-        // 模式切换时若正在运行，自动重启以使用新模式密钥
-        _environmentService.ModeChanged += OnModeChanged;
     }
 
     /// <summary>
@@ -93,7 +90,7 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
                 null, KeepaliveInterval, KeepaliveInterval);
 
             _receiveTask = ConnectAndReceiveAsync(_listenKey, cts.Token);
-            _logger.LogInformation("币安现货用户数据流已启动（模式={Mode}）", _environmentService.CurrentMode);
+            _logger.LogInformation("币安现货用户数据流已启动（模式={Mode}）", _environment.Mode);
         }
         finally
         {
@@ -173,28 +170,11 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
         }
     }
 
-    private void OnModeChanged(TradingMode newMode)
+    internal static string GetWebSocketBaseUrl(TradingMode mode) => mode switch
     {
-        // 模式切换在 UI 线程触发，异步重启避免阻塞；fire-and-forget 需自带异常观察
-        if (_running)
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await RestartAsync();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "模式切换后重启用户数据流失败");
-                }
-            });
-    }
-
-    private async Task RestartAsync()
-    {
-        await StopAsync();
-        await StartAsync();
-    }
+        TradingMode.SpotDemo => DemoWsBaseUrl,
+        _ => LiveWsBaseUrl
+    };
 
     /// <summary>
     /// 获取当前现货模式的 API Key 与命名 HttpClient。非现货模式返回 false。
@@ -202,7 +182,7 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
     private bool TryGetSpotContext(out string apiKey, out string httpClientName)
     {
         apiKey = string.Empty;
-        httpClientName = _environmentService.CurrentMode switch
+        httpClientName = _environment.Mode switch
         {
             TradingMode.LiveSpot => "Binance",
             TradingMode.SpotDemo => "BinanceSpotDemo",
@@ -212,7 +192,7 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
         if (string.IsNullOrEmpty(httpClientName))
             return false;
 
-        var (key, _) = _credentialStore.GetCredentials(_environmentService.CurrentMode);
+        var (key, _) = _credentialStore.GetCredentials(TradingVenue.Binance, _environment.Mode);
         if (string.IsNullOrEmpty(key))
             return false;
 
@@ -236,7 +216,7 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "创建 ListenKey 失败（模式={Mode}），用户数据流不可用", _environmentService.CurrentMode);
+            _logger.LogWarning(ex, "创建 ListenKey 失败（模式={Mode}），用户数据流不可用", _environment.Mode);
             return null;
         }
     }
@@ -282,7 +262,7 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
 
     private async Task ConnectAndReceiveAsync(string listenKey, CancellationToken ct)
     {
-        var url = WsBaseUrl + listenKey;
+        var url = GetWebSocketBaseUrl(_environment.Mode) + listenKey;
 
         while (!ct.IsCancellationRequested)
         {
@@ -369,8 +349,10 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
 
             // 从已解析的 JsonElement 反序列化，避免对整段消息文本二次 tokenize/解析
             var report = doc.RootElement.Deserialize<ExecutionReport>();
-            if (report is not null)
-                OrderUpdate?.Invoke(report);
+
+            // 仅终态（含 REJECTED 拒单 / EXPIRED 过期）/部分成交需触发同步；NEW/TRADE 中间态由现有轮询覆盖
+            if (report?.OrderStatus is "FILLED" or "PARTIALLY_FILLED" or "CANCELED" or "EXPIRED" or "REJECTED")
+                OrderChanged?.Invoke(new OrderChange(report.Symbol, report.ClientOrderId));
         }
         catch (Exception ex)
         {
@@ -380,7 +362,6 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _environmentService.ModeChanged -= OnModeChanged;
         await StopAsync().ConfigureAwait(false);
         _gate.Dispose();
         GC.SuppressFinalize(this);
@@ -388,14 +369,10 @@ public sealed class BinanceUserDataStreamService : IAsyncDisposable, IDisposable
 
     public void Dispose()
     {
-        _environmentService.ModeChanged -= OnModeChanged;
-        _running = false;
-        _keepaliveTimer?.Dispose();
-        _cts?.Cancel();
-        _cts?.Dispose();
-        var ws = _ws;
-        _ws = null;
-        ws?.Dispose();
+        // 应用退出时根容器走同步 Dispose：与 DisposeAsync 共用同一停机路径
+        //（停心跳、等接收循环退出、优雅关闭 WS、DELETE 释放 ListenKey）。
+        // 经线程池执行避免调用方（UI 线程）的同步上下文与阻塞等待死锁
+        Task.Run(StopAsync).GetAwaiter().GetResult();
         _gate.Dispose();
         GC.SuppressFinalize(this);
     }

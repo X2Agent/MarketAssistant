@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="MarketAssistant.Views.Windows.NotificationWindow"
         Width="{StaticResource NotificationWidth}"
-        Height="{StaticResource NotificationHeight}"
+        SizeToContent="Height"
         CanResize="False"
         ShowInTaskbar="False"
         WindowDecorations="None"
@@ -11,7 +11,9 @@
         Topmost="True"
         WindowStartupLocation="Manual">
 
-    <!-- 悬浮通知：v3 唯一允许用重阴影的场景之一；无边框，靠表面色阶与阴影浮起 -->
+    <!-- 悬浮通知：v3 唯一允许用重阴影的场景之一；无边框，靠表面色阶与阴影浮起。
+         高度随文本自适应（SizeToContent）：短文本一行即止，长文本由 MaxLines + 省略号封顶，
+         不再用固定高度把长文本从中间截断。 -->
     <Border Background="{StaticResource NotificationDarkBackgroundBrush}"
             BorderThickness="{StaticResource NoBorderThickness}"
             CornerRadius="{StaticResource CardCornerRadius}"
@@ -21,14 +23,15 @@
 
         <Grid ColumnDefinitions="Auto,*,Auto">
 
-            <!-- 图标区域：语义色圆角块 + 白色几何符号；底色与符号由 SetMessage 按通知类型切换 -->
+            <!-- 图标区域：语义色圆角块 + 白色几何符号；底色与符号由 SetMessage 按通知类型切换。
+                 顶对齐：多行文本时图标始终与首行齐平，单行时因文本区有最小高度而自然居中。 -->
             <Border Name="StatusBadge"
                     Grid.Column="0"
                     Width="{StaticResource MediumIconSize}"
                     Height="{StaticResource MediumIconSize}"
                     CornerRadius="{StaticResource NotificationIconCornerRadius}"
                     Background="{DynamicResource SuccessBrush}"
-                    VerticalAlignment="Center">
+                    VerticalAlignment="Top">
                 <PathIcon Name="StatusIcon"
                           Data="{StaticResource CheckIcon}"
                           Width="{StaticResource TinyIconSize}"
@@ -38,22 +41,32 @@
                           VerticalAlignment="Center"/>
             </Border>
 
-            <!-- 消息内容 -->
-            <StackPanel Grid.Column="1"
-                        VerticalAlignment="Center"
-                        Margin="{StaticResource SmallHorizontalMargin}">
-                <ScrollViewer MaxHeight="{StaticResource NotificationMessageMaxHeight}"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <TextBlock Name="MessageText"
+            <!-- 消息内容：首行为标题（强调），其后为正文（次要色、小一档）。
+                 外层 Panel 的最小高度等于图标高度，内层文本在其中垂直居中：
+                 单行文本与图标、关闭按钮齐平；多行文本撑高后整体自上而下排布。
+                 行数上限在 SetMessage 里按有无正文设置。 -->
+            <Panel Grid.Column="1"
+                   MinHeight="{StaticResource MediumIconSize}"
+                   Margin="{StaticResource SmallHorizontalMargin}">
+                <StackPanel VerticalAlignment="Center"
+                            Margin="{StaticResource TinyVerticalMargin}">
+                    <TextBlock Name="TitleText"
                                Text="操作成功"
                                FontSize="{StaticResource BodySmFontSize}"
+                               LineHeight="{StaticResource BodySmLineHeight}"
                                FontWeight="{DynamicResource WeightEmphasis}"
                                Foreground="{StaticResource NotificationTextLightBrush}"
                                TextWrapping="Wrap"
-                               LineHeight="{StaticResource CaptionLineHeight}"/>
-                </ScrollViewer>
-            </StackPanel>
+                               TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Name="BodyText"
+                               IsVisible="False"
+                               FontSize="{StaticResource CaptionFontSize}"
+                               LineHeight="{StaticResource CaptionLineHeight}"
+                               Foreground="{StaticResource NotificationTextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Panel>
 
             <!-- 关闭按钮 -->
             <Button Grid.Column="2"
@@ -65,7 +78,7 @@
                     Foreground="{StaticResource NotificationTextSecondaryBrush}"
                     Background="Transparent"
                     BorderThickness="{StaticResource NoBorderThickness}"
-                    VerticalAlignment="Center"
+                    VerticalAlignment="Top"
                     Padding="{StaticResource NoPadding}"
                     CornerRadius="{StaticResource TinyCornerRadius}"
                     HorizontalContentAlignment="Center"

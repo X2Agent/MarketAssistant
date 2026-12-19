@@ -8,6 +8,8 @@ namespace MarketAssistant.Services.Cache;
 /// </summary>
 public interface IAnalysisCacheService : IDisposable
 {
+    string GetConfigFingerprint();
+
     /// <summary>
     /// 获取缓存的市场分析报告
     /// </summary>

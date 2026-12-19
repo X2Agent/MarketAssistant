@@ -10,7 +10,7 @@
              x:Name="Root"
              x:DataType="models:TradingStrategy">
 
-    <!-- 策略行：策略配置页、实时监控页与策略执行历史窗口共用同一份标记。
+    <!-- 策略行：策略运行页与策略执行历史窗口共用同一份标记。
          DataContext 即 TradingStrategy；操作按钮由宿主页经 Actions 注入，
          因此行内命令仍可用 $parent[ItemsControl] 绑定到宿主 ViewModel。 -->
     <UserControl.Resources>

@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:MarketAssistant.ViewModels.Trading"
+             xmlns:pageVm="using:MarketAssistant.ViewModels"
              xmlns:controls="using:MarketAssistant.Views.Controls"
              xmlns:models="using:MarketAssistant.Trading.Models"
              xmlns:trading="using:MarketAssistant.Views.Components.Trading"
@@ -92,114 +93,223 @@
         </Style>
     </UserControl.Styles>
 
-    <!-- 不套 ScrollViewer：父级 TradingPageView 的页签内容区已经可滚动，嵌套会让内层在无限高度下失效 -->
-    <StackPanel>
+    <!-- 不套 ScrollViewer：交易台的分段容器已经提供滚动，嵌套会让内层在无限高度下失效。
+         本视图是策略运行页的「策略」分段：不再自带区块标题（页签与分段条已经说明了位置），
+         失败浮层（StateOverlayView）在下方自己的位置出现，不会盖住上方固定的状态条 -->
+    <StackPanel Spacing="{StaticResource DefaultSpacing}">
 
-            <!-- 页签内标题：父级「交易终端」已是页面级标题，这里用小一级的卡片标题 -->
-            <StackPanel Spacing="{StaticResource TinySpacing}" Margin="{StaticResource BottomMargin}">
-                <TextBlock Classes="card-title" Text="策略配置"/>
-                <TextBlock Classes="caption" Text="选择策略类型与风险档案，设定交易对与开仓预算"/>
-            </StackPanel>
-
-            <!-- 首屏骨架：结构与下方"策略列表 + 新建栏"一致 -->
-            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsInitialLoading}">
-                <controls:SkeletonList Grid.Column="0" Count="3" Spacing="{StaticResource SmallSpacing}">
-                    <controls:SkeletonList.ItemTemplate>
-                        <DataTemplate>
-                            <controls:SkeletonCard Variant="Row">
-                                <StackPanel Spacing="{StaticResource TinySpacing}">
-                                    <controls:SkeletonLines Row="BodySm" LineWidths="96"/>
-                                    <controls:SkeletonLines Row="Caption" LineWidths="260"/>
-                                </StackPanel>
-                            </controls:SkeletonCard>
-                        </DataTemplate>
-                    </controls:SkeletonList.ItemTemplate>
-                </controls:SkeletonList>
-                <controls:SkeletonCard Grid.Column="1" Width="{StaticResource StrategyDrawerWidth}"
-                                       Margin="{StaticResource LeftMargin}">
-                    <StackPanel Spacing="{StaticResource SmallSpacing}">
-                        <controls:SkeletonLines Row="Body" LineWidths="88"/>
-                        <controls:SkeletonLines Row="BodySm" LineCount="3"/>
-                    </StackPanel>
-                </controls:SkeletonCard>
-            </Grid>
+            <!-- 首屏骨架：结构与下方「策略列表」卡一致（标题 + 主按钮，其下三行策略）。
+                 新建抽屉默认收起，首屏不画它 -->
+            <controls:SkeletonCard IsVisible="{Binding IsInitialLoading}">
+                <StackPanel Spacing="{StaticResource DefaultSpacing}">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <controls:SkeletonLines Grid.Column="0" Row="Title" LineWidths="96" VerticalAlignment="Center"/>
+                        <controls:SkeletonLines Grid.Column="1" Row="Body" LineWidths="88"/>
+                    </Grid>
+                    <controls:SkeletonList Count="3" Spacing="{StaticResource SmallSpacing}">
+                        <controls:SkeletonList.ItemTemplate>
+                            <DataTemplate>
+                                <controls:SkeletonCard Variant="Tile">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                                        <controls:SkeletonLines Row="BodySm" LineWidths="96"/>
+                                        <controls:SkeletonLines Row="Caption" LineWidths="260"/>
+                                    </StackPanel>
+                                </controls:SkeletonCard>
+                            </DataTemplate>
+                        </controls:SkeletonList.ItemTemplate>
+                    </controls:SkeletonList>
+                </StackPanel>
+            </controls:SkeletonCard>
 
     <!-- 策略列表（主） / 新建策略（从，创建时浮出右栏）。
-         只在加载成功后显示：加载失败时列表与风控配置都是未知的，
-         不能再显示"暂无策略"（把失败伪装成空）或开放新建 / 保存入口 -->
+         只在加载成功后显示：加载失败时列表是未知的，
+         不能再显示"暂无策略"（把失败伪装成空）或开放新建入口。风控限额在「风控」分段（RiskSettingsView），共用本视图的 ViewModel -->
     <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsReady}">
-            <controls:CardView>
-                <controls:CardView.Header>
-                    <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
-                        <StackPanel Grid.Column="0" Orientation="Horizontal"
-                                    Spacing="{StaticResource SmallSpacing}"
+                <controls:CardView>
+                    <controls:CardView.Header>
+                        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Stretch">
+                            <!-- 监控运行状态不在这里重复：它已经由页顶固定状态条表达；
+                                 价格口径（成交价 / 买卖盘中间价）因场所而异，在标题下标明 -->
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="策略列表" Classes="card-title"/>
+                                <TextBlock Classes="caption" Text="{Binding PriceKindHint}"/>
+                            </StackPanel>
+                            <!-- 创建表单展开后，主操作让给表单里的「创建策略」；这里的「取消」降为次要 -->
+                            <Button Grid.Column="1"
+                                    Classes.btn-primary="{Binding !IsCreating}"
+                                    Classes.btn-secondary="{Binding IsCreating}"
+                                    Command="{Binding ToggleCreateFormCommand}"
                                     VerticalAlignment="Center">
-                            <TextBlock Text="策略列表" Classes="card-title"
-                                       VerticalAlignment="Center"/>
-                            <!-- 监控运行状态：运行中 = success，未启动 = 中性 -->
-                            <controls:StatusTag Text="{Binding MonitorStatusText}"
-                                                Classes.success="{Binding IsMonitorRunning}"
-                                                VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <!-- 创建表单展开后，主操作让给表单里的「创建策略」；这里的「取消」降为次要 -->
-                        <Button Grid.Column="1"
-                                Classes.btn-primary="{Binding !IsCreating}"
-                                Classes.btn-secondary="{Binding IsCreating}"
-                                Command="{Binding ToggleCreateFormCommand}"
-                                VerticalAlignment="Center">
-                            <Panel>
-                                <TextBlock Text="新建策略" IsVisible="{Binding !IsCreating}"/>
-                                <TextBlock Text="取消" IsVisible="{Binding IsCreating}"/>
-                            </Panel>
-                        </Button>
-                    </Grid>
-                </controls:CardView.Header>
-                <StackPanel Spacing="{StaticResource SmallSpacing}">
+                                <Panel>
+                                    <TextBlock Text="新建策略" IsVisible="{Binding !IsCreating}"/>
+                                    <TextBlock Text="取消" IsVisible="{Binding IsCreating}"/>
+                                </Panel>
+                            </Button>
+                        </Grid>
+                    </controls:CardView.Header>
+                    <StackPanel Spacing="{StaticResource SmallSpacing}">
 
-                    <TextBlock Text="暂无策略，点击右上角「新建策略」开始"
-                               IsVisible="{Binding !Strategies.Count}"
-                               Classes="caption"
-                               HorizontalAlignment="Center"
-                               Margin="{StaticResource DefaultMargin}"/>
+                        <!-- 重启恢复提示：策略的启停没有总开关，每条策略自己启动 / 暂停。应用重启后引擎是关闭的，
+                             重启前运行中的策略保持「运行中」却不会被执行（也不会自动恢复交易），在这里由用户一次确认：
+                             恢复运行（实盘会弹确认框），或全部暂停 -->
+                        <controls:StatusBanner Severity="Warning"
+                                               Message="{Binding PendingResumeMessage}"
+                                               IsVisible="{Binding HasPendingResume}">
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                <Button Content="恢复运行"
+                                        Classes="btn-secondary btn-sm"
+                                        Command="{Binding ResumeRunningCommand}"/>
+                                <Button Content="全部暂停"
+                                        Classes="btn-ghost btn-sm"
+                                        Command="{Binding PauseAllCommand}"/>
+                            </StackPanel>
+                        </controls:StatusBanner>
 
-                    <ItemsControl ItemsSource="{Binding Strategies}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="models:TradingStrategy">
-                                <trading:StrategyRowView>
-                                    <trading:StrategyRowView.Actions>
-                                        <StackPanel Orientation="Horizontal"
-                                                    Spacing="{StaticResource TinySpacing}"
-                                                    VerticalAlignment="Center">
-                                            <!-- Active 状态：显示「暂停」操作 -->
-                                            <Button Content="暂停"
-                                                    Classes="btn-secondary"
-                                                    IsVisible="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:StrategyStatus.Active}}"
-                                                    Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).ToggleStrategyCommand}"
-                                                    CommandParameter="{Binding}"/>
-                                            <!-- Paused 状态：显示「启动」操作。每行都有，不能是主按钮：
-                                                 页面的主操作只有一个（新建 / 提交） -->
-                                            <Button Content="启动"
-                                                    Classes="btn-secondary"
-                                                    IsVisible="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:StrategyStatus.Paused}}"
-                                                    Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).ToggleStrategyCommand}"
-                                                    CommandParameter="{Binding}"/>
-                                            <!-- 已完成 / 失败：状态已由行内状态标签表达，不再放一个禁用按钮重复同一个词 -->
-                                            <Button Content="历史"
-                                                    Classes="btn-secondary"
-                                                    Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).ViewHistoryCommand}"
-                                                    CommandParameter="{Binding}"/>
-                                            <Button Content="删除"
-                                                    Classes="btn-danger"
-                                                    Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).DeleteStrategyCommand}"
-                                                    CommandParameter="{Binding}"/>
+                        <!-- 空态引导：还没有策略时，这页唯一该做的事就是新建一条（主按钮在右上角）。
+                             三类场景各一句话，与新建表单里的三张场景卡同口径，选完场景再填参数 -->
+                        <StackPanel Spacing="{StaticResource SmallSpacing}"
+                                    IsVisible="{Binding !Strategies.Count}">
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="还没有策略。策略在价格条件满足时自动下单，每一笔都会先过风控。点击右上角「新建策略」，从三类场景里选一类开始："/>
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="{StaticResource SmallSpacing}">
+                                <Border Grid.Column="0"
+                                        Background="{DynamicResource SurfaceVariantBrush}"
+                                        CornerRadius="{StaticResource SmallCornerRadius}"
+                                        Padding="{StaticResource DefaultCardPadding}">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
+                                            <svg:Svg Path="/Assets/Images/icon_ai.svg"
+                                                     Width="{StaticResource TinyIconSize}" Height="{StaticResource TinyIconSize}"
+                                                     VerticalAlignment="Center"/>
+                                            <TextBlock Text="智能策略（AI）" FontWeight="{DynamicResource WeightTitle}" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                    </trading:StrategyRowView.Actions>
-                                </trading:StrategyRowView>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </controls:CardView>
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="AI 结构化决策，自动附加止盈止损护栏"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource SurfaceVariantBrush}"
+                                        CornerRadius="{StaticResource SmallCornerRadius}"
+                                        Padding="{StaticResource DefaultCardPadding}">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
+                                            <svg:Svg Path="/Assets/Images/icon_money.svg"
+                                                     Width="{StaticResource TinyIconSize}" Height="{StaticResource TinyIconSize}"
+                                                     VerticalAlignment="Center"/>
+                                            <TextBlock Text="省心定投" FontWeight="{DynamicResource WeightTitle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="定期买入，止盈自动卖出、止损自动暂停"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2"
+                                        Background="{DynamicResource SurfaceVariantBrush}"
+                                        CornerRadius="{StaticResource SmallCornerRadius}"
+                                        Padding="{StaticResource DefaultCardPadding}">
+                                    <StackPanel Spacing="{StaticResource TinySpacing}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
+                                            <svg:Svg Path="/Assets/Images/icon_grid.svg"
+                                                     Width="{StaticResource TinyIconSize}" Height="{StaticResource TinyIconSize}"
+                                                     VerticalAlignment="Center"/>
+                                            <TextBlock Text="区间网格" FontWeight="{DynamicResource WeightTitle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="震荡区间低买高卖，破网自动护栏"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+
+                        <ItemsControl ItemsSource="{Binding Strategies}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:TradingStrategy">
+                                    <trading:StrategyRowView>
+                                        <trading:StrategyRowView.Actions>
+                                            <StackPanel Orientation="Horizontal"
+                                                        Spacing="{StaticResource TinySpacing}"
+                                                        VerticalAlignment="Center">
+                                                <!-- Active 状态：显示「暂停」操作 -->
+                                                <Button Content="暂停"
+                                                        Classes="btn-secondary"
+                                                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:StrategyStatus.Active}}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).ToggleStrategyCommand}"
+                                                        CommandParameter="{Binding}"/>
+                                                <!-- Paused 状态：显示「启动」操作。每行都有，不能是主按钮：
+                                                     页面的主操作只有一个（新建 / 提交） -->
+                                                <Button Content="启动"
+                                                        Classes="btn-secondary"
+                                                        IsVisible="{Binding Status, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static models:StrategyStatus.Paused}}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).ToggleStrategyCommand}"
+                                                        CommandParameter="{Binding}"/>
+                                                <!-- 已完成 / 失败：状态已由行内状态标签表达，不再放一个禁用按钮重复同一个词 -->
+                                                <!-- 历史只是查看，每行都有，降为 ghost：行内常驻的只有「暂停 / 启动」一个有底色的按钮 -->
+                                                <Button Content="历史"
+                                                        Classes="btn-ghost"
+                                                        Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).ViewHistoryCommand}"
+                                                        CommandParameter="{Binding}"/>
+                                                <Button Classes="btn-icon-sm"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="删除策略"
+                                                        AutomationProperties.Name="删除策略"
+                                                        Command="{Binding $parent[ItemsControl].((vm:StrategyConfigViewModel)DataContext).DeleteStrategyCommand}"
+                                                        CommandParameter="{Binding}">
+                                                    <!-- 图标继承按钮前景：静止中性、悬停加深。行内不常驻红色，删除的破坏性由确认弹窗承担 -->
+                                                    <PathIcon Data="{StaticResource TrashIcon}"
+                                                              Width="{StaticResource TinyIconSize}"
+                                                              Height="{StaticResource TinyIconSize}"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </trading:StrategyRowView.Actions>
+                                    </trading:StrategyRowView>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- AI 策略影子战绩与闸门预检：策略自己的表现，就放在策略列表下方。
+                             严格只读，不提供创建 / 修改 / 提升到实盘的入口。
+                             读取失败的提示放在折叠区之外，不会被收起；没有 AI 策略时整块不出现，
+                             新建表单里的「智能策略（AI）」场景卡已经说明了这类策略 -->
+                        <controls:StatusBanner Severity="Warning"
+                                               IsVisible="{Binding HasAiStrategyError}"
+                                               Message="{Binding AiStrategyError}"/>
+                        <Expander Classes="inline"
+                                  Header="AI 策略影子战绩（只读）"
+                                  IsVisible="{Binding HasAiStrategies}">
+                            <StackPanel Spacing="{StaticResource SmallSpacing}"
+                                        Margin="{StaticResource TinyTopMargin}">
+                                <TextBlock Classes="caption"
+                                           TextWrapping="Wrap"
+                                           Text="AI 信号策略在影子模式下只记账、不下单。预检按“已关闭影子模式”的口径，用当前影子战绩求值，只作参考；真正的准入由风控在下单时判定，这里不会改动任何策略或风控设置。"/>
+                                <ItemsControl ItemsSource="{Binding AiStrategies}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="pageVm:AiStrategyRecordRow">
+                                            <StackPanel Spacing="{StaticResource TinySpacing}"
+                                                        Margin="{StaticResource SmallBottomMargin}">
+                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                                                    <TextBlock Text="{Binding Symbol}"
+                                                               FontSize="{StaticResource BodySmFontSize}"
+                                                               FontWeight="{DynamicResource WeightTitle}"
+                                                               VerticalAlignment="Center"/>
+                                                    <controls:StatusTag Text="{Binding StatusText}"/>
+                                                    <controls:StatusTag Text="{Binding ModeText}" Classes="info"/>
+                                                    <controls:StatusTag Text="{Binding PreflightTagText}"
+                                                                        Classes.success="{Binding PreflightAllowed}"
+                                                                        Classes.warning="{Binding !PreflightAllowed}"/>
+                                                </StackPanel>
+                                                <TextBlock Classes="body-sm"
+                                                           TextWrapping="Wrap"
+                                                           Text="{Binding ShadowText}"/>
+                                                <TextBlock Classes="caption"
+                                                           TextWrapping="Wrap"
+                                                           Text="{Binding PreflightReason}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </controls:CardView>
 
                 <!-- 新建策略（从栏）：仅在创建时展示。
                      用 MaxWidth 而非固定 Width：窄窗下让出空间给主栏，避免横向溢出 -->
@@ -208,7 +318,14 @@
                                    VerticalAlignment="Top"
                                    IsVisible="{Binding IsCreating}">
                     <controls:CardView.Header>
-                        <TextBlock Text="新建策略" Classes="card-title"/>
+                        <!-- 策略自带环境：创建后只在这个环境运行、只用这个环境的账户与价格。环境由上方环境筛选条决定，这里标明它，实盘用危险色 -->
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
+                            <TextBlock Text="新建策略" Classes="card-title" VerticalAlignment="Center"/>
+                            <controls:StatusTag Text="{Binding EnvironmentDisplayName}"
+                                                Classes.warning="{Binding Environment.IsTestnet}"
+                                                Classes.danger="{Binding !Environment.IsTestnet}"
+                                                ToolTip.Tip="策略只在这个环境运行。要换环境，请先在上方环境筛选条里切换"/>
+                        </StackPanel>
                     </controls:CardView.Header>
                     <StackPanel Spacing="{StaticResource SmallSpacing}">
                     <ScrollViewer MaxHeight="{StaticResource StrategyDrawerMaxHeight}"
@@ -285,7 +402,31 @@
                         <!-- 共用字段 -->
                         <StackPanel Spacing="{StaticResource TinySpacing}">
                             <TextBlock Text="交易对" Classes="form-label"/>
-                            <TextBox Text="{Binding NewSymbol}" PlaceholderText="如 BTCUSDT"/>
+                            <ComboBox x:Name="SymbolBox"
+                                      IsEditable="True"
+                                      IsEnabled="{Binding HasTradingSymbols}"
+                                      ItemsSource="{Binding FilteredTradingSymbols}"
+                                      SelectedItem="{Binding SelectedSymbol, Mode=TwoWay}"
+                                      Text="{Binding NewSymbol, Mode=TwoWay}"
+                                      PlaceholderText="选择或搜索当前交易所交易对"
+                                      HorizontalAlignment="Stretch"
+                                      MinHeight="{StaticResource InputHeight}"
+                                      MaxDropDownHeight="{StaticResource DropDownMaxHeight}"
+                                      DropDownClosed="OnSymbolBoxDropDownClosed"
+                                      AutomationProperties.Name="交易对"/>
+                            <TextBlock Text="正在加载当前交易所交易对…"
+                                       Classes="caption"
+                                       IsVisible="{Binding IsLoadingSymbols}"/>
+                            <TextBlock Text="当前环境暂无可用交易对"
+                                       Classes="caption"
+                                       IsVisible="{Binding ShowSymbolEmptyState}"/>
+                            <controls:StatusBanner Severity="Danger"
+                                                   Message="{Binding SymbolLoadError}"
+                                                   IsVisible="{Binding HasSymbolLoadError}">
+                                <Button Content="重试"
+                                        Classes="btn-secondary btn-sm"
+                                        Command="{Binding RetryLoadTradingSymbolsCommand}"/>
+                            </controls:StatusBanner>
                         </StackPanel>
                         <!-- 智能策略参数 -->
                         <StackPanel Spacing="{StaticResource SmallSpacing}" IsVisible="{Binding IsAISmartScenario}">
@@ -316,8 +457,13 @@
                                             <RadioButton GroupName="AiExitStyle" Content="固定止盈止损"
                                                          IsChecked="{Binding !IsAiTrailingExit}"/>
                                             <RadioButton GroupName="AiExitStyle" Content="追踪止损"
+                                                         IsEnabled="{Binding SupportsTrailingStop}"
                                                          IsChecked="{Binding IsAiTrailingExit}"/>
                                         </StackPanel>
+                                        <!-- 当前环境的交易所没有交易所侧追踪止损（如 Hyperliquid）：选项置灰并说明原因 -->
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   IsVisible="{Binding !SupportsTrailingStop}"
+                                                   Text="{Binding TrailingStopUnsupportedMessage}"/>
                                     </StackPanel>
                                     <StackPanel Spacing="{StaticResource TinySpacing}">
                                         <TextBlock Text="兜底止损 (%)" Classes="form-label"/>
@@ -347,6 +493,7 @@
                                 <TextBox Text="{Binding GridQuantityPerGrid}" PlaceholderText="代币数量"/>
                             </StackPanel>
                             <Button Command="{Binding GenerateGridRangeCommand}"
+                                    IsEnabled="{Binding CanCreateStrategy}"
                                     Classes="btn-secondary"
                                     HorizontalAlignment="Stretch">
                                 <StackPanel Orientation="Horizontal" Spacing="{StaticResource TinySpacing}">
@@ -421,188 +568,13 @@
                                TextWrapping="Wrap"/>
                     <Button Content="创建策略"
                             Command="{Binding CreateStrategyCommand}"
+                            IsEnabled="{Binding CanCreateStrategy}"
                             Classes="btn-primary"
                             HorizontalAlignment="Stretch"
                             Margin="{StaticResource TinyTopMargin}"/>
                     </StackPanel>
                 </controls:CardView>
             </Grid>
-
-
-            <!-- 风控设置：默认折叠。只在加载成功后显示——加载中与失败时风险配置都是未知的，
-                 保存会把默认值覆盖掉用户原有的风控限额。
-                 14 项限额按“管什么”分成五组，每组独立两列，不再是一整面无差别的输入框墙 -->
-            <Expander Classes="section-card" IsVisible="{Binding IsReady}">
-                <Expander.Header>
-                    <TextBlock Classes="card-title" Text="风控设置"/>
-                </Expander.Header>
-                <StackPanel Spacing="{StaticResource SectionSpacing}" Margin="{StaticResource ExpanderContentPadding}">
-
-                    <!-- 仓位与下单：单笔与整体敞口的上限，以及小额 / 大额订单的门槛 -->
-                    <StackPanel Spacing="{StaticResource SmallSpacing}">
-                        <TextBlock Text="仓位与下单" Classes="body-sm" FontWeight="{DynamicResource WeightTitle}"/>
-                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
-                              ColumnSpacing="{StaticResource DefaultSpacing}"
-                              RowSpacing="{StaticResource SmallSpacing}">
-                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="单笔最大仓位 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MaxSingleOrderPercent}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="总仓位上限 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MaxTotalPositionPercent}"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="最小下单金额 (USDT)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MinOrderAmount}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="确认阈值 (USDT)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.ConfirmationThreshold}"
-                                         ToolTip.Tip="订单金额达到该值时，需人工确认后才下单"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="2" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="同时持仓标的上限 (个)" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding RiskConfig.MaxConcurrentPositions, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="50"
-                                               Increment="1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="限制同时持有的不同标的数量，防止多标的同时同向开仓把相关性风险叠成一笔大杠杆；0 表示不限制"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- 亏损与频率熔断：触达后停止新开仓 -->
-                    <StackPanel Spacing="{StaticResource SmallSpacing}">
-                        <TextBlock Text="亏损与频率熔断" Classes="body-sm" FontWeight="{DynamicResource WeightTitle}"/>
-                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
-                              ColumnSpacing="{StaticResource DefaultSpacing}"
-                              RowSpacing="{StaticResource SmallSpacing}">
-                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="日最大亏损 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MaxDailyLossPercent}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="日最大交易次数" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MaxDailyTrades}"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="连续亏损熔断 (次)" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding RiskConfig.MaxConsecutiveLosses, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="50"
-                                               Increment="1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="当日实现亏损笔数连续达到该值时停止新开仓，0 表示不限制"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="API 失败熔断 (次)" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding RiskConfig.ApiFailureThreshold, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="50"
-                                               Increment="1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="5 分钟窗口内交易所接口失败达到该次数时拒单并告警，0 表示不限制"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- 执行质量：成交偏差与挂单时长 -->
-                    <StackPanel Spacing="{StaticResource SmallSpacing}">
-                        <TextBlock Text="执行质量" Classes="body-sm" FontWeight="{DynamicResource WeightTitle}"/>
-                        <Grid ColumnDefinitions="*,*"
-                              ColumnSpacing="{StaticResource DefaultSpacing}">
-                            <StackPanel Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="滑点告警阈值 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MaxSlippagePercent}"
-                                         ToolTip.Tip="市价单成交价相对信号价偏离超过该百分比时告警"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="限价单超时撤单 (秒)" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding RiskConfig.LimitOrderTimeoutSeconds, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="3600"
-                                               Increment="30"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="策略限价单挂起超过该时长未成交则撤单并告警，0 表示不自动撤单"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- 合约专用：杠杆、名义敞口、强平距离与资金费都只对合约生效，现货模式下不会被用到 -->
-                    <StackPanel Spacing="{StaticResource SmallSpacing}">
-                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource SmallSpacing}">
-                            <TextBlock Text="合约专用" Classes="body-sm" FontWeight="{DynamicResource WeightTitle}"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="现货模式下不生效" Classes="caption" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
-                              ColumnSpacing="{StaticResource DefaultSpacing}"
-                              RowSpacing="{StaticResource SmallSpacing}">
-                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="合约杠杆倍数 (1-125)" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding RiskConfig.FuturesLeverage, Mode=TwoWay}"
-                                               Minimum="1"
-                                               Maximum="125"
-                                               Increment="1"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="合约开仓前设置的杠杆倍数；越高强平风险越大"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="合约名义敞口上限 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.MaxFuturesNotionalPercent}"
-                                         ToolTip.Tip="Σ|持仓名义|+本单名义 占权益比例上限，0 表示不限制"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="强平距离预警 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.LiquidationWarnPercent}"
-                                         ToolTip.Tip="标记价距强平价小于该百分比时告警"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="强平距离紧急 (%)" Classes="form-label"/>
-                                <TextBox Text="{Binding RiskConfig.LiquidationCriticalPercent}"
-                                         ToolTip.Tip="小于该百分比时发紧急告警并阻止该标的自动加仓"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Row="2" Grid.Column="0" Spacing="{StaticResource TinySpacing}">
-                                <TextBlock Text="资金费护栏 (分钟)" Classes="form-label"/>
-                                <NumericUpDown Value="{Binding RiskConfig.FundingRateGuardMinutes, Mode=TwoWay}"
-                                               Minimum="0"
-                                               Maximum="60"
-                                               Increment="5"
-                                               ShowButtonSpinner="False"
-                                               HorizontalAlignment="Stretch"
-                                               ToolTip.Tip="距下次资金结算少于该分钟数且费率对本方向不利时推迟开仓；0 表示不限制"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-
-                    <!-- 实盘准入：风险策略收紧开关，有保存按钮 → 复选框（design.md 7.12） -->
-                    <StackPanel Spacing="{StaticResource TinySpacing}">
-                        <TextBlock Text="实盘准入" Classes="body-sm" FontWeight="{DynamicResource WeightTitle}"/>
-                        <CheckBox IsChecked="{Binding RiskConfig.RequireLivePromotion, Mode=TwoWay}"
-                                  Content="要求策略通过影子验证才允许实盘自动开仓"/>
-                        <TextBlock Classes="caption" TextWrapping="Wrap"
-                                   Text="开启后，AI/定投/网格策略需积累至少 30 笔影子平仓、累计盈亏转正、盈亏比不低于 1.1 且回撤不超过累计盈利，才允许在实盘下单。已持仓的止损离场不受影响。"/>
-                    </StackPanel>
-
-                    <!-- 保存类操作用次要按钮：本页签的主按钮位留给「创建策略」 -->
-                    <Button Content="保存风控设置"
-                            Command="{Binding SaveRiskConfigCommand}"
-                            Classes="btn-secondary"
-                            HorizontalAlignment="Left"/>
-                </StackPanel>
-            </Expander>
 
             <!-- 失败态：页面内容已隐藏，这里给失败说明与重试入口（空列表不是失败，由列表卡片自己提示） -->
             <controls:StateOverlayView State="{Binding OverlayState}"

@@ -5,9 +5,10 @@ namespace MarketAssistant.Services.Trading;
 
 /// <summary>
 /// 交易数据库 schema 初始化与迁移（internal，单一职责：建表 + 历史结构迁移 + 索引创建）。
-/// 由 <see cref="TradingDataService"/> 组合，各仓储通过 <see cref="TradingRepositoryBase"/> 复用其连接与初始化能力。
+/// 全应用共享一个单例：各环境的 <see cref="TradingDataService"/> 与全局仓储都通过 <see cref="TradingRepositoryBase"/>
+/// 复用它的连接与初始化能力，避免多个环境并发迁移同一个库。
 /// </summary>
-internal sealed class TradingSchemaInitializer(ILogger logger, string? dbPath = null) : SqliteServiceBase(logger, dbPath)
+public sealed class TradingSchemaInitializer(ILogger logger, string? dbPath = null) : SqliteServiceBase(logger, dbPath)
 {
 
     /// <summary>各表建表 DDL（金额/数量列为 TEXT），供新建库与迁移重建共用。</summary>
@@ -131,6 +132,58 @@ internal sealed class TradingSchemaInitializer(ILogger logger, string? dbPath = 
                 closed_quantity TEXT NOT NULL DEFAULT '0',
                 created_at TEXT NOT NULL
             )
+            """,
+
+        // Hyperliquid 的 cloid（128 位）→ 应用 clientOrderId 反查表：先写后发。
+        // 挂单与订单状态里只带 cloid，没有这张表就认不出 MA/MC 前缀的订单（docs/local-storage.md 已登记）
+        ["hyperliquid_cloids"] = """
+            CREATE TABLE IF NOT EXISTS hyperliquid_cloids (
+                environment TEXT NOT NULL,
+                cloid TEXT NOT NULL,
+                client_order_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (environment, cloid)
+            )
+            """,
+
+        // 对冲组与腿：第一笔订单发出之前先落库，崩溃后据此对账孤腿。
+        // 组不带环境分区（两条腿可在不同场所），腿自带 venue/mode（docs/local-storage.md 已登记）
+        ["hedge_groups"] = """
+            CREATE TABLE IF NOT EXISTS hedge_groups (
+                id TEXT PRIMARY KEY,
+                kind INTEGER NOT NULL,
+                base_asset TEXT NOT NULL,
+                state INTEGER NOT NULL,
+                state_note TEXT,
+                notional_usd TEXT NOT NULL,
+                radar_record_key TEXT,
+                radar_net_annualized_percent TEXT,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT,
+                exit_reason TEXT,
+                net_pnl_usd TEXT,
+                net_annualized_percent TEXT
+            )
+            """,
+        ["hedge_legs"] = """
+            CREATE TABLE IF NOT EXISTS hedge_legs (
+                group_id TEXT NOT NULL,
+                leg_index INTEGER NOT NULL,
+                venue INTEGER NOT NULL,
+                mode INTEGER NOT NULL,
+                symbol TEXT NOT NULL,
+                open_side INTEGER NOT NULL,
+                target_quantity TEXT NOT NULL,
+                filled_quantity TEXT NOT NULL DEFAULT '0',
+                average_price TEXT NOT NULL DEFAULT '0',
+                close_price TEXT,
+                fee TEXT NOT NULL DEFAULT '0',
+                realized_pnl TEXT NOT NULL DEFAULT '0',
+                funding_collected_usd TEXT NOT NULL DEFAULT '0',
+                funding_settled_through TEXT,
+                status INTEGER NOT NULL,
+                PRIMARY KEY (group_id, leg_index)
+            )
             """
     };
 
@@ -154,6 +207,15 @@ internal sealed class TradingSchemaInitializer(ILogger logger, string? dbPath = 
     /// </summary>
     public Task<SqliteConnection> CreateConnectionAsync(CancellationToken cancellationToken = default)
         => OpenConnectionAsync(cancellationToken);
+
+    /// <summary>
+    /// 先确保 schema 已初始化再打开连接，供不经仓储直接读写交易库的调用方使用（影子账本、Hyperliquid 订单 ID 映射）。
+    /// </summary>
+    public async Task<SqliteConnection> OpenInitializedConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaInitializedAsync().ConfigureAwait(false);
+        return await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     protected override async Task InitializeDatabaseAsync()
     {
@@ -296,6 +358,7 @@ internal sealed class TradingSchemaInitializer(ILogger logger, string? dbPath = 
             CREATE INDEX IF NOT EXISTS idx_positions_symbol ON positions(symbol);
             CREATE INDEX IF NOT EXISTS idx_positions_side ON positions(symbol, side);
             CREATE INDEX IF NOT EXISTS idx_positions_environment_symbol ON positions(environment, symbol, side);
+            CREATE INDEX IF NOT EXISTS idx_hedge_groups_state ON hedge_groups(state, opened_at);
             """;
         await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
     }

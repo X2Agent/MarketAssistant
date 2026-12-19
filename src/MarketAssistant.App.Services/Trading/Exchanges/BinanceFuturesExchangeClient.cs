@@ -10,11 +10,24 @@ namespace MarketAssistant.Services.Trading.Exchanges;
 /// </summary>
 public sealed class BinanceFuturesExchangeClient(
     BinanceFuturesAccountService accountService,
-    string exchangeName) : BinanceExchangeClient(accountService, exchangeName, "BOTH")
+    string exchangeName) : BinanceExchangeClient(accountService, exchangeName, "BOTH"), IExchangeReadiness, IFundingIncomeSource
 {
     private readonly BinanceFuturesAccountService _futuresAccountService = accountService;
 
-    internal Task EnsureOneWayModeAsync(CancellationToken ct) => _futuresAccountService.EnsureOneWayModeAsync(ct);
+    /// <summary>监控启动前确认账户是单向持仓模式（本应用的合约开平仓判定只支持单向）。</summary>
+    public Task EnsureReadyAsync(CancellationToken ct) => _futuresAccountService.EnsureOneWayModeAsync(ct);
+
+    /// <summary>该合约自 <paramref name="since"/> 起实际收付的资金费（USDT 本位，收取为正）。</summary>
+    public async Task<IReadOnlyList<FundingPayment>> GetFundingIncomeAsync(
+        string instrumentSymbol, DateTimeOffset since, CancellationToken ct)
+    {
+        var income = await _futuresAccountService.GetFundingIncomeAsync(instrumentSymbol, since, ct);
+        return [.. income
+            .Select(item => new FundingPayment(
+                DateTimeOffset.FromUnixTimeMilliseconds(item.Time),
+                decimal.Parse(item.Income, NumberStyles.Float, CultureInfo.InvariantCulture)))
+            .OrderBy(payment => payment.SettledAt)];
+    }
 
     /// <inheritdoc />
     public override async Task<List<ExchangePosition>> GetPositionsAsync(

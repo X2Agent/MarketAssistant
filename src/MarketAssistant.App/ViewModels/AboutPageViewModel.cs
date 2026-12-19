@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using MarketAssistant.Applications.Settings;
 using MarketAssistant.Services.Notification;
 using Microsoft.Extensions.Logging;
@@ -315,6 +316,15 @@ public partial class AboutPageViewModel : ViewModelBase
             Description = "加入社区，与其他用户交流使用心得",
             ButtonText = "加入",
             Command = new RelayCommand(() => OpenUrl(AppInfo.QQGroupUrl))
+        });
+
+        FeatureItems.Add(new FeatureItem
+        {
+            IconSource = "/Assets/Images/guide.svg",
+            Title = "功能导览",
+            Description = "重新播放功能导览，了解左侧导航与设置页各入口",
+            ButtonText = "播放",
+            Command = new RelayCommand(() => WeakReferenceMessenger.Default.Send(new ReopenMainTourMessage()))
         });
     }
 }

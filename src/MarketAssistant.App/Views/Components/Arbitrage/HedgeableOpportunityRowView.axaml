@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:MarketAssistant.ViewModels"
+             xmlns:controls="using:MarketAssistant.Views.Controls"
+             xmlns:arbitrageViews="using:MarketAssistant.Views.Components.Arbitrage"
+             mc:Ignorable="d" d:DesignWidth="800"
+             x:Class="MarketAssistant.Views.Components.Arbitrage.HedgeableOpportunityRowView"
+             x:DataType="vm:ArbitrageOpportunityRow">
+
+    <!-- 资金费类机会行 = 机会正文 + 对冲入口。入口分三种：
+         可对冲：「对冲」（实盘）与「测试环境对冲」（有已配置的测试环境时出现），点击后由对冲服务预检并弹出批准框，批准前不下单；
+         仅观察：两条腿凑不齐已配置的环境，或是千倍合约，只写明原因、不给按钮；
+         可执行替代：理论最优对不能直接对冲时，按已配置场所算出的最优对，行首说明来历。 -->
+    <controls:CardView Margin="{StaticResource SmallBottomMargin}">
+        <StackPanel Spacing="{StaticResource SmallSpacing}">
+
+            <controls:StatusBanner Severity="Info"
+                                   IsVisible="{Binding IsAlternative}"
+                                   Message="可执行替代：理论最优对用到的场所还没配置，或是千倍合约（各场所合约单位不同，应用不做换算）。这一行是只在你已配置的场所里算出的最优对；它不产生告警，也不进机会战绩，没有核对已结算的资金费历史，所以结论档位偏保守。"/>
+
+            <arbitrageViews:ArbitrageOpportunityContent DataContext="{Binding Opportunity}"/>
+
+            <Border BorderThickness="0,1,0,0"
+                    BorderBrush="{DynamicResource DividerBrush}"
+                    Padding="0,10,0,0">
+                <StackPanel Spacing="{StaticResource SmallSpacing}">
+
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="{StaticResource SmallSpacing}"
+                                IsVisible="{Binding !ObserveOnly}">
+                        <Button Classes="btn-primary btn-sm"
+                                Content="对冲"
+                                IsVisible="{Binding CanHedgeLive}"
+                                IsEnabled="{Binding CanClickHedge}"
+                                Command="{Binding OpenHedgeCommand}"
+                                CommandParameter="{Binding LiveOption}"
+                                ToolTip.Tip="{Binding LiveToolTip}"/>
+                        <Button Classes="btn-secondary btn-sm"
+                                Content="测试环境对冲"
+                                IsVisible="{Binding CanHedgeTest}"
+                                IsEnabled="{Binding CanClickHedge}"
+                                Command="{Binding OpenHedgeCommand}"
+                                CommandParameter="{Binding TestOption}"
+                                ToolTip.Tip="{Binding TestToolTip}"/>
+                    </StackPanel>
+                    <TextBlock Classes="caption"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding !ObserveOnly}"
+                               Text="点击后先用实时行情重估，并检查两个环境的余额、限额与已有持仓，再弹出确认框；批准之前不会下任何订单。每条腿的名义本金取「估算与告警」高级假设里的本金与杠杆折算（见上方展开的名义本金），想开小一点，先调小计划本金。"/>
+
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="{StaticResource SmallSpacing}"
+                                IsVisible="{Binding ObserveOnly}">
+                        <controls:StatusTag Text="仅观察" Classes="warning"/>
+                        <TextBlock Classes="caption"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding ObserveOnlyText}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </controls:CardView>
+</UserControl>

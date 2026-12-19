@@ -1,3 +1,4 @@
+using MarketAssistant.ViewModels;
 using MarketAssistant.ViewModels.Home;
 
 namespace MarketAssistant.Services.Dialog;
@@ -13,4 +14,5 @@ public interface IWindowService
     /// 已打开时聚焦既有窗口，避免重复开窗。
     /// </summary>
     void ShowDailyBriefingWindow(DailyBriefingViewModel viewModel);
+
 }

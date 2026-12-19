@@ -118,7 +118,7 @@ public sealed class KeyIndicator
 {
     [MinLength(4)]
     [MaxLength(30)]
-    [Description("指标来源分析师，枚举值：技术分析师/财务分析师/基本面分析师/市场情绪分析师/新闻事件分析师")]
+    [Description("指标来源分析师，枚举值：技术分析师/财务分析师/基本面分析师/市场情绪分析师/新闻事件分析师；虚拟币市场另有项目指标分析师/链上分析师")]
     public string AnalystSource { get; set; } = string.Empty;
 
     [MinLength(3)]

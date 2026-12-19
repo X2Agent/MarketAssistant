@@ -1,12 +1,11 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Threading.RateLimiting;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-
 
 namespace MarketAssistant.DataProviders;
 
@@ -216,6 +215,32 @@ public sealed class CoinGeckoApiService(
                 CoinGeckoJsonOptions, cancellationToken);
             _logger.LogInformation("成功获取CoinGecko项目详情: {Name} ({Id})", detail?.Name, coinId);
             return detail;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// 按链与合约地址获取完整项目数据（<c>/coins/{platform}/contract/{address}</c>，字段同 <c>/coins/{id}</c>）。
+    /// CoinGecko 没有收录该合约（HTTP 404）返回 null；其余失败向外抛出。
+    /// </summary>
+    /// <param name="platformId">CoinGecko 资产平台 ID，见 <c>ChainRegistry.ToCoinGeckoPlatformId</c></param>
+    public async Task<CoinGeckoCoinDetail?> GetCoinByContractAsync(
+        string platformId,
+        string contractAddress,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"coins/{Uri.EscapeDataString(platformId)}/contract/{Uri.EscapeDataString(contractAddress)}";
+        _logger.LogDebug("调用CoinGecko /coins/{{platform}}/contract: {Platform} {Contract}", platformId, contractAddress);
+
+        return await ThrottledExecuteAsync(async httpClient =>
+        {
+            var response = await httpClient.GetAsync(url, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<CoinGeckoCoinDetail>(CoinGeckoJsonOptions, cancellationToken);
         }, cancellationToken);
     }
 

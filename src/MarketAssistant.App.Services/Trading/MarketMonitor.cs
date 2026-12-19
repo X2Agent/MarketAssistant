@@ -1,20 +1,21 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
-using MarketAssistant.Applications.Crypto;
 using MarketAssistant.DataProviders;
+using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Services.Trading;
 
 /// <summary>
-/// 后台市场监控器，订阅实时价格并根据策略触发交易。
-/// 使用 Channel 缓冲价格更新，按顺序处理每个 tick。
+/// 单个交易环境的后台市场监控器，订阅本环境自己的实时价格并根据策略触发交易。
+/// 每个环境一个实例，互不影响、可同时运行。使用 Channel 缓冲价格更新，按顺序处理每个 tick。
 /// </summary>
 public class MarketMonitor : IDisposable
 {
-    private readonly BinanceWebSocketService _webSocketService;
-    private readonly BinanceUserDataStreamService _userDataStreamService;
+    private readonly IVenuePriceFeed _priceFeed;
+    private readonly IOrderUpdateStream? _orderUpdateStream;
+    private readonly IExchangeReadiness? _readiness;
     private readonly StrategyEngine _strategyEngine;
     private readonly TradeExecutor _tradeExecutor;
     private readonly AISignalStrategyExecutor _aiSignalExecutor;
@@ -29,6 +30,7 @@ public class MarketMonitor : IDisposable
     private readonly ILogger<MarketMonitor> _logger;
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+
     private CancellationTokenSource? _cts;
     private bool _isRunning;
     private Task? _consumerTask;
@@ -87,14 +89,10 @@ public class MarketMonitor : IDisposable
     private readonly List<Task> _pendingStrategyTasks = [];
     private readonly object _pendingTasksLock = new();
 
-    // 适配 BinanceWebSocketService.PriceUpdated 事件签名（Action<string, decimal, decimal>）
-    // 到不含 changePercent 的 OnPriceUpdated 处理方法，需存储委托实例以支持 -= 取消订阅
-    private readonly Action<string, decimal, decimal> _priceUpdatedAdapter;
-    // 适配 ConnectionInterrupted/ConnectionRestored（Action）以便 Dispose 时 -=
-    private readonly Action _connectionInterruptedAdapter;
-    private readonly Action _connectionRestoredAdapter;
-
     public virtual bool IsRunning => _isRunning;
+
+    /// <summary>本环境价格源推送的价格口径：策略触发条件按它判断，界面据此标明是成交价还是中间价。</summary>
+    public virtual PriceKind PriceKind => _priceFeed.PriceKind;
 
     /// <summary>
     /// 当交易执行时触发的事件（UI 可订阅来刷新）
@@ -109,7 +107,7 @@ public class MarketMonitor : IDisposable
     /// <summary>供单元测试派生/Mock 使用。</summary>
     protected MarketMonitor()
     {
-        _webSocketService = null!;
+        _priceFeed = null!;
         _strategyEngine = null!;
         _tradeExecutor = null!;
         _aiSignalExecutor = null!;
@@ -117,19 +115,15 @@ public class MarketMonitor : IDisposable
         _conditionOrderService = null!;
         _strategyService = null!;
         _dataService = null!;
-        _userDataStreamService = null!;
         _riskAlertEvaluator = null!;
         _signalAlertEvaluator = null!;
         _haltState = null!;
         _positionReconciliationService = null!;
         _logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<MarketMonitor>.Instance;
-        _priceUpdatedAdapter = static (_, _, _) => { };
-        _connectionInterruptedAdapter = static () => { };
-        _connectionRestoredAdapter = static () => { };
     }
 
     public MarketMonitor(
-        BinanceWebSocketService webSocketService,
+        IVenuePriceFeed priceFeed,
         StrategyEngine strategyEngine,
         TradeExecutor tradeExecutor,
         AISignalStrategyExecutor aiSignalExecutor,
@@ -137,14 +131,15 @@ public class MarketMonitor : IDisposable
         ExchangeConditionOrderService conditionOrderService,
         TradingStrategyService strategyService,
         TradingDataService dataService,
-        BinanceUserDataStreamService userDataStreamService,
+        IOrderUpdateStream? orderUpdateStream,
+        IExchangeReadiness? readiness,
         RiskAlertEvaluator riskAlertEvaluator,
         SignalAlertEvaluator signalAlertEvaluator,
         TradingHaltState haltState,
         PositionReconciliationService positionReconciliationService,
         ILogger<MarketMonitor> logger)
     {
-        _webSocketService = webSocketService;
+        _priceFeed = priceFeed;
         _strategyEngine = strategyEngine;
         _tradeExecutor = tradeExecutor;
         _aiSignalExecutor = aiSignalExecutor;
@@ -152,27 +147,22 @@ public class MarketMonitor : IDisposable
         _conditionOrderService = conditionOrderService;
         _strategyService = strategyService;
         _dataService = dataService;
-        _userDataStreamService = userDataStreamService;
+        _orderUpdateStream = orderUpdateStream;
+        _readiness = readiness;
         _riskAlertEvaluator = riskAlertEvaluator;
         _signalAlertEvaluator = signalAlertEvaluator;
         _haltState = haltState;
         _positionReconciliationService = positionReconciliationService;
         _logger = logger;
-        _priceUpdatedAdapter = (symbol, lastPrice, _) => OnPriceUpdated(symbol, lastPrice);
-        _connectionInterruptedAdapter = () =>
-            _ = _riskAlertEvaluator.NotifyConnectionInterruptedSafeAsync();
-        _connectionRestoredAdapter = () =>
-            _ = _riskAlertEvaluator.NotifyConnectionRestoredSafeAsync();
-        _webSocketService.ConnectionInterrupted += _connectionInterruptedAdapter;
-        _webSocketService.ConnectionRestored += _connectionRestoredAdapter;
         _strategyService.StrategiesChanged += OnStrategiesChanged;
         _orderStateSyncService.TradeRecordFilled += OnTradeRecordFilled;
     }
 
     /// <summary>
-    /// 启动后台监控
+    /// 启动后台监控。已在运行则直接返回；紧急停止期间静默拒绝（调用方要靠 <see cref="IsRunning"/> 判断是否真的启动了）。
     /// </summary>
-    public async Task StartAsync()
+    /// <remarks>virtual 供策略配置页单元测试替换（启用 / 创建策略会拉起引擎）。</remarks>
+    public virtual async Task StartAsync()
     {
         await _lifecycleLock.WaitAsync();
         try
@@ -191,8 +181,8 @@ public class MarketMonitor : IDisposable
                 return;
             }
 
-            if (_tradeExecutor.ResolveClientSnapshot() is Exchanges.BinanceFuturesExchangeClient futures)
-                await futures.EnsureOneWayModeAsync(CancellationToken.None);
+            if (_readiness != null)
+                await _readiness.EnsureReadyAsync(CancellationToken.None);
 
             await _orderStateSyncService.SyncPendingOrdersAsync(force: true).ConfigureAwait(false);
             await _positionReconciliationService.ReconcileAsync().ConfigureAwait(false);
@@ -202,17 +192,23 @@ public class MarketMonitor : IDisposable
 
             var activeStrategies = await _strategyService.GetStrategiesByStatusAsync(StrategyStatus.Active);
             var instrumentSymbols = activeStrategies
-                .Select(s => s.Symbol.ToLowerInvariant())
+                .Select(s => s.Symbol)
                 .Distinct()
                 .ToList();
 
+            // 连接事件先于订阅挂上：首次连接就失败时也要有中断告警
+            _priceFeed.ConnectionInterrupted += OnConnectionInterrupted;
+            _priceFeed.ConnectionRestored += OnConnectionRestored;
             if (instrumentSymbols.Count > 0)
-                await _webSocketService.SubscribeAsync(WebSocketSubscriberKeys.MarketMonitor, instrumentSymbols);
+                await _priceFeed.SubscribeAsync(WebSocketSubscriberKeys.MarketMonitor, instrumentSymbols);
 
-            _webSocketService.PriceUpdated += _priceUpdatedAdapter;
+            _priceFeed.PriceUpdated += OnPriceUpdated;
 
-            _userDataStreamService.OrderUpdate += OnOrderUpdate;
-            await _userDataStreamService.StartAsync();
+            if (_orderUpdateStream != null)
+            {
+                _orderUpdateStream.OrderChanged += OnOrderChanged;
+                await _orderUpdateStream.StartAsync();
+            }
 
             // 条件单对账：启动即对账一次（接管重启前的交易所挂单），之后周期补挂/撤孤儿单
             await _conditionOrderService.StartAsync();
@@ -239,7 +235,7 @@ public class MarketMonitor : IDisposable
     /// 停止后台监控并报告是否完整停止。
     /// </summary>
     /// <returns>true = 所有在途策略任务已结束；false = 等待超时，仍有未完成任务，
-    /// 调用方（如交易模式切换）应据此中止后续操作</returns>
+    /// 调用方（如紧急停止）应据此中止后续操作</returns>
     public virtual async Task<bool> TryStopAsync()
     {
         await _lifecycleLock.WaitAsync();
@@ -248,9 +244,12 @@ public class MarketMonitor : IDisposable
             if (!_isRunning)
                 return true;
 
-            _webSocketService.PriceUpdated -= _priceUpdatedAdapter;
-            _userDataStreamService.OrderUpdate -= OnOrderUpdate;
-            await _userDataStreamService.StopAsync();
+            _priceFeed.PriceUpdated -= OnPriceUpdated;
+            if (_orderUpdateStream != null)
+            {
+                _orderUpdateStream.OrderChanged -= OnOrderChanged;
+                await _orderUpdateStream.StopAsync();
+            }
             _cts?.Cancel();
 
             // 仅停对账循环，不撤交易所挂单：条件单常驻交易所，监控停止期间保护依然有效
@@ -283,7 +282,7 @@ public class MarketMonitor : IDisposable
                 catch (OperationCanceledException)
                 {
                     // 停止取消使尚未进入执行的任务以 Canceled 结束：状态可能未持久化，
-                    // 必须报告"未完整停止"让调用方（如环境切换）中止，不能让异常穿透破坏返回值契约
+                    // 必须报告"未完整停止"让调用方（如紧急停止）中止，不能让异常穿透破坏返回值契约
                     _logger.LogWarning("等待策略任务完成时被取消，部分状态可能未持久化");
                     return false;
                 }
@@ -294,7 +293,9 @@ public class MarketMonitor : IDisposable
                 }
             }
 
-            await _webSocketService.UnsubscribeAllAsync(WebSocketSubscriberKeys.MarketMonitor);
+            await _priceFeed.UnsubscribeAllAsync(WebSocketSubscriberKeys.MarketMonitor);
+            _priceFeed.ConnectionInterrupted -= OnConnectionInterrupted;
+            _priceFeed.ConnectionRestored -= OnConnectionRestored;
 
             _isRunning = false;
             _logger.LogInformation("MarketMonitor 已停止");
@@ -317,15 +318,19 @@ public class MarketMonitor : IDisposable
 
         var activeStrategies = await _strategyService.GetStrategiesByStatusAsync(StrategyStatus.Active);
         var newSymbols = activeStrategies
-            .Select(s => s.Symbol.ToLowerInvariant())
+            .Select(s => s.Symbol)
             .Distinct()
             .ToList();
 
         // 以完整集合替换监控方的订阅；不再先整体清空，避免误伤其他模块的订阅
-        await _webSocketService.SubscribeAsync(WebSocketSubscriberKeys.MarketMonitor, newSymbols);
+        await _priceFeed.SubscribeAsync(WebSocketSubscriberKeys.MarketMonitor, newSymbols);
 
         _logger.LogInformation("已刷新监控列表: {Count} 个交易标的", newSymbols.Count);
     }
+
+    private void OnConnectionInterrupted() => _ = _riskAlertEvaluator.NotifyConnectionInterruptedSafeAsync();
+
+    private void OnConnectionRestored() => _ = _riskAlertEvaluator.NotifyConnectionRestoredSafeAsync();
 
     private void OnPriceUpdated(string symbol, decimal lastPrice)
     {
@@ -338,29 +343,22 @@ public class MarketMonitor : IDisposable
     }
 
     /// <summary>
-    /// 用户数据流订单回报：仅终态/部分成交触发同步，复用 OrderStateSyncService 现有对账逻辑。
-    /// fire-and-forget 避免阻塞 WS 接收循环。
+    /// 订单推送流通知订单进入终态或部分成交：复用 OrderStateSyncService 现有对账逻辑立即同步该标的。
+    /// fire-and-forget 避免阻塞推送线程。
     /// </summary>
-    private void OnOrderUpdate(ExecutionReport report)
-    {
-        // 仅终态/部分成交需触发同步；NEW/TRADE 中间态由现有轮询覆盖
-        if (report.OrderStatus is not ("FILLED" or "PARTIALLY_FILLED" or "CANCELED"))
-            return;
+    private void OnOrderChanged(OrderChange change) => _ = OnOrderChangedAsync(change);
 
-        _ = OnOrderUpdateAsync(report);
-    }
-
-    private async Task OnOrderUpdateAsync(ExecutionReport report)
+    private async Task OnOrderChangedAsync(OrderChange change)
     {
         try
         {
             await _orderStateSyncService.SyncPendingOrdersAsync(
-                report.Symbol, force: true, ct: MonitorToken);
+                change.InstrumentSymbol, force: true, ct: MonitorToken);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "用户数据流触发订单同步失败: {Symbol} {ClientOrderId}",
-                report.Symbol, report.ClientOrderId);
+            _logger.LogWarning(ex, "订单推送触发订单同步失败: {Symbol} {ClientOrderId}",
+                change.InstrumentSymbol, change.ClientOrderId);
         }
     }
 
@@ -831,10 +829,15 @@ public class MarketMonitor : IDisposable
 
         TradeExecuted = null;
         StatusChanged = null;
-        _webSocketService.PriceUpdated -= _priceUpdatedAdapter;
-        _webSocketService.ConnectionInterrupted -= _connectionInterruptedAdapter;
-        _webSocketService.ConnectionRestored -= _connectionRestoredAdapter;
-        _userDataStreamService.OrderUpdate -= OnOrderUpdate;
+        if (_priceFeed is { } priceFeed)
+        {
+            priceFeed.PriceUpdated -= OnPriceUpdated;
+            priceFeed.ConnectionInterrupted -= OnConnectionInterrupted;
+            priceFeed.ConnectionRestored -= OnConnectionRestored;
+        }
+
+        if (_orderUpdateStream != null)
+            _orderUpdateStream.OrderChanged -= OnOrderChanged;
         _strategyService.StrategiesChanged -= OnStrategiesChanged;
         _orderStateSyncService.TradeRecordFilled -= OnTradeRecordFilled;
 

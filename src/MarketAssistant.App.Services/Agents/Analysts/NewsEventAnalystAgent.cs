@@ -17,6 +17,7 @@ namespace MarketAssistant.Services.Agents.Analysts;
 [DisplayName("新闻事件分析师")]
 [Description("专注于新闻事件对股票的影响分析")]
 [RequiresTools(typeof(INewsDataTools))]
+[SupportedMarkets(MarketType.AShare, MarketType.Crypto)]
 public class NewsEventAnalystAgent(
     IChatClient chatClient,
     IList<AITool> tools,

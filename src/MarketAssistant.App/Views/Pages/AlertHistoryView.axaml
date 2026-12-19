@@ -14,9 +14,8 @@
 </Design.DataContext>
 
 <UserControl.Resources>
-    <!-- 筛选项最小宽度：级别下拉比市场下拉多一个字，两者宽度分开定义保证选项文字不折行 -->
+    <!-- 筛选项最小宽度：级别下拉选项为四个字，保证选项文字不折行 -->
     <x:Double x:Key="LevelFilterMinWidth">120</x:Double>
-    <x:Double x:Key="MarketFilterMinWidth">110</x:Double>
 </UserControl.Resources>
 
 <UserControl.Styles>
@@ -50,8 +49,8 @@
                 Classes="btn-secondary"/>
     </Grid>
 
-    <!-- 筛选行：级别下拉 + 市场下拉 + 标的关键词 -->
-    <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*,Auto" Margin="{StaticResource BottomMargin}">
+    <!-- 筛选行：级别下拉 + 标的关键词 + 计数（历史只展示当前市场，无市场筛选） -->
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="{StaticResource BottomMargin}">
         <ComboBox Grid.Column="0"
                   ItemsSource="{Binding LevelFilters}"
                   SelectedItem="{Binding SelectedLevelFilter}"
@@ -63,22 +62,11 @@
                 </DataTemplate>
             </ComboBox.ItemTemplate>
         </ComboBox>
-        <ComboBox Grid.Column="1"
-                  ItemsSource="{Binding MarketFilters}"
-                  SelectedItem="{Binding SelectedMarketFilter}"
-                  MinWidth="{StaticResource MarketFilterMinWidth}"
-                  Margin="{StaticResource SmallRightMargin}">
-            <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:MarketFilterOption">
-                    <TextBlock Text="{Binding Text}"/>
-                </DataTemplate>
-            </ComboBox.ItemTemplate>
-        </ComboBox>
-        <TextBox Grid.Column="2"
+        <TextBox Grid.Column="1"
                  Text="{Binding SymbolFilterText, Mode=TwoWay}"
                  PlaceholderText="按标的代码或告警标题筛选"
                  Margin="{StaticResource SmallRightMargin}"/>
-        <TextBlock Grid.Column="3"
+        <TextBlock Grid.Column="2"
                    Text="{Binding VisibleCountText}"
                    VerticalAlignment="Center"
                    HorizontalAlignment="Right"
@@ -151,14 +139,17 @@
                                     </WrapPanel>
                                 </StackPanel>
 
-                                <!-- 一键转 AI 归因：仅带标的历史告警可用（系统级告警无分析对象） -->
-                                <Button Grid.Column="2"
-                                        Content="AI 归因"
-                                        Classes="btn-secondary btn-sm"
-                                        VerticalAlignment="Top"
-                                        IsVisible="{Binding HasSymbol}"
-                                        Command="{Binding $parent[ItemsControl].((vm:AlertHistoryViewModel)DataContext).AskAiAttributionCommand}"
-                                        CommandParameter="{Binding}"/>
+                                <StackPanel Grid.Column="2"
+                                            Orientation="Horizontal"
+                                            Spacing="{StaticResource SmallSpacing}"
+                                            VerticalAlignment="Top">
+                                    <!-- 套利雷达机会告警：跳到交易台的套利雷达页签核对（只是导航，不下单） -->
+                                    <Button Content="查看雷达"
+                                            Classes="btn-secondary btn-sm"
+                                            IsVisible="{Binding IsOpportunity}"
+                                            Command="{Binding $parent[ItemsControl].((vm:AlertHistoryViewModel)DataContext).ShowRadarCommand}"
+                                            CommandParameter="{Binding}"/>
+                                </StackPanel>
                             </Grid>
                         </Border>
                     </DataTemplate>

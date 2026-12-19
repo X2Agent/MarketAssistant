@@ -8,7 +8,8 @@ public static class PriceFormatter
     /// <summary>
     /// A 股按最小报价单位取位：股票 0.01 固定 2 位，基金 / ETF 0.001 固定 3 位
     /// （<paramref name="code"/> 用于识别基金 / ETF，缺省按股票处理）；
-    /// 虚拟币价格跨度极大，按量级取位：千及以上 2 位，1 及以上 4 位，小于 1 取 6 位（适配低价币）。
+    /// 虚拟币价格跨度极大，按量级取位：千及以上 2 位，1 及以上 4 位，0.001 及以上 6 位，
+    /// 更小的价格取 4 位有效数字（PEPE 一类的 0.000003413 按固定 6 位会显示成 0.000003）。
     /// </summary>
     public static string Format(decimal price, MarketType market, string? code = null)
     {
@@ -25,6 +26,12 @@ public static class PriceFormatter
         if (price >= 1)
         {
             return price.ToString("N4");
+        }
+
+        if (price > 0 && price < 0.001m)
+        {
+            var decimals = (int)Math.Ceiling(-Math.Log10((double)price)) + 3;
+            return price.ToString($"F{Math.Min(decimals, 12)}");
         }
 
         return price.ToString("N6");

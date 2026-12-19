@@ -9,8 +9,8 @@ namespace MarketAssistant.Services.Trading;
 /// </summary>
 internal sealed class TradingStrategyRepository(
     TradingSchemaInitializer schema,
-    TradingEnvironmentService environment,
-    Microsoft.Extensions.Logging.ILogger logger) : TradingRepositoryBase(schema, environment, logger)
+    TradingEnvironment environment,
+    Microsoft.Extensions.Logging.ILogger logger) : TradingEnvironmentRepositoryBase(schema, environment, logger)
 {
     public async Task SaveStrategyAsync(TradingStrategy strategy, CancellationToken ct = default)
     {
@@ -30,7 +30,7 @@ internal sealed class TradingStrategyRepository(
                  @execCount, @maxExec, @trailingPeak, @conditionFingerprint)
             """;
         cmd.Parameters.AddWithValue("@id", strategy.Id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@symbol", strategy.Symbol);
         cmd.Parameters.AddWithValue("@type", (int)strategy.Type);
         cmd.Parameters.AddWithValue("@status", (int)strategy.Status);
@@ -59,7 +59,7 @@ internal sealed class TradingStrategyRepository(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM strategies WHERE id = @id AND environment = @environment";
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? ReadStrategy(reader) : null;
     }
@@ -70,7 +70,7 @@ internal sealed class TradingStrategyRepository(
         await using var conn = await OpenConnectionAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM strategies WHERE environment = @environment AND status = @status ORDER BY created_at DESC";
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@status", (int)status);
         return await ReadStrategiesAsync(cmd, ct);
     }
@@ -81,7 +81,7 @@ internal sealed class TradingStrategyRepository(
         await using var conn = await OpenConnectionAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT * FROM strategies WHERE environment = @environment ORDER BY created_at DESC";
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         return await ReadStrategiesAsync(cmd, ct);
     }
 
@@ -92,7 +92,7 @@ internal sealed class TradingStrategyRepository(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE strategies SET status = @status WHERE id = @id AND environment = @environment";
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@status", (int)status);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -104,7 +104,7 @@ internal sealed class TradingStrategyRepository(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "DELETE FROM strategies WHERE id = @id AND environment = @environment";
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -119,7 +119,7 @@ internal sealed class TradingStrategyRepository(
             WHERE id = @id AND environment = @environment
             """;
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@time", DateTime.UtcNow.ToString("O"));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -138,7 +138,7 @@ internal sealed class TradingStrategyRepository(
             WHERE id = @id AND environment = @environment
             """;
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@time", DateTime.UtcNow.ToString("O"));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -163,7 +163,7 @@ internal sealed class TradingStrategyRepository(
                 WHERE id = @id AND environment = @environment
                 """;
             cmd.Parameters.AddWithValue("@id", id);
-            cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+            cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
             cmd.Parameters.AddWithValue("@time", DateTime.UtcNow.ToString("O"));
             cmd.Parameters.AddWithValue("@customParams", (object?)customParams ?? DBNull.Value);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -183,7 +183,7 @@ internal sealed class TradingStrategyRepository(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE strategies SET custom_params = @customParams WHERE id = @id AND environment = @environment";
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@customParams", (object?)customParams ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -207,7 +207,7 @@ internal sealed class TradingStrategyRepository(
               WHERE id = @id AND environment = @environment
               """;
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@stopLoss", ToDbNullable(stopLossPrice));
         cmd.Parameters.AddWithValue("@takeProfit", ToDbNullable(takeProfitPrice));
         if (quantity is > 0)
@@ -225,7 +225,7 @@ internal sealed class TradingStrategyRepository(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE strategies SET trailing_peak_price = @peak WHERE id = @id AND environment = @environment";
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@peak", ToDbNullable(trailingPeakPrice));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -241,15 +241,16 @@ internal sealed class TradingStrategyRepository(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "UPDATE strategies SET condition_order_fingerprint = @fp WHERE id = @id AND environment = @environment";
         cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@environment", CurrentEnvironmentKey);
+        cmd.Parameters.AddWithValue("@environment", EnvironmentKey);
         cmd.Parameters.AddWithValue("@fp", (object?)fingerprint ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private static TradingStrategy ReadStrategy(SqliteDataReader reader)
+    private TradingStrategy ReadStrategy(SqliteDataReader reader)
     {
         var strategy = new TradingStrategy
         {
+            Environment = Environment,
             Id = reader.GetString(reader.GetOrdinal("id")),
             Symbol = reader.GetString(reader.GetOrdinal("symbol")),
             Type = (StrategyType)reader.GetInt32(reader.GetOrdinal("type")),
@@ -258,7 +259,7 @@ internal sealed class TradingStrategyRepository(
             OrderType = (OrderType)reader.GetInt32(reader.GetOrdinal("order_type")),
             TriggerPrice = ReadDecimal(reader, reader.GetOrdinal("trigger_price")),
             Quantity = ReadDecimal(reader, reader.GetOrdinal("quantity")),
-            CreatedAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_at")), CultureInfo.InvariantCulture),
+            CreatedAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("created_at")), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             ExecutionCount = reader.GetInt32(reader.GetOrdinal("execution_count"))
         };
 
@@ -281,7 +282,7 @@ internal sealed class TradingStrategyRepository(
         if (!reader.IsDBNull(cpOrd)) strategy.CustomParams = reader.GetString(cpOrd);
 
         var ltOrd = reader.GetOrdinal("last_triggered_at");
-        if (!reader.IsDBNull(ltOrd)) strategy.LastTriggeredAt = DateTime.Parse(reader.GetString(ltOrd), CultureInfo.InvariantCulture);
+        if (!reader.IsDBNull(ltOrd)) strategy.LastTriggeredAt = DateTime.Parse(reader.GetString(ltOrd), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
         var meOrd = reader.GetOrdinal("max_executions");
         if (!reader.IsDBNull(meOrd)) strategy.MaxExecutions = reader.GetInt32(meOrd);
@@ -295,7 +296,7 @@ internal sealed class TradingStrategyRepository(
         return strategy;
     }
 
-    private static async Task<List<TradingStrategy>> ReadStrategiesAsync(SqliteCommand cmd, CancellationToken ct)
+    private async Task<List<TradingStrategy>> ReadStrategiesAsync(SqliteCommand cmd, CancellationToken ct)
     {
         var strategies = new List<TradingStrategy>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);

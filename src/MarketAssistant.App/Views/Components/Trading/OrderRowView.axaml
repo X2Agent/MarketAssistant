@@ -13,7 +13,7 @@
         <converters:PriceTextConverter x:Key="PriceTextConverter"/>
     </UserControl.Resources>
 
-    <!-- 未完成订单行：实时监控页与余额详情页共用。
+    <!-- 未完成订单行：策略运行页的明细区与余额详情页共用。
          第一行讲“是什么单”：交易对 + 买卖方向 + 订单类型，右侧给关键价格（限价单是委托价，
          条件单是触发价）。第二行讲“成交到哪了”：已有成交才画进度条，部分成交会直接体现为进度未满，
          避免“已触发”被误读成“已完全退出”；没有成交时只写数量，不画一排 0% 的空进度条。 -->
@@ -50,7 +50,9 @@
             <!-- 已有成交：进度条 + 已成 / 请求量 -->
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SmallSpacing}"
                   IsVisible="{Binding HasFill}">
+                <!-- MinWidth 归零：Fluent 的进度条自带 200 的最小宽度，卡片较窄时会压到右侧文字上 -->
                 <ProgressBar Grid.Column="0"
+                             MinWidth="0"
                              Minimum="0" Maximum="100"
                              Value="{Binding FillProgressPercent}"
                              Height="{StaticResource ProgressBarHeight}"

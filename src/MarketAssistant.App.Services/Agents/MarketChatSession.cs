@@ -2,6 +2,7 @@ using MarketAssistant.Agents.ContextProviders;
 using MarketAssistant.Agents.Middleware;
 using MarketAssistant.Agents.TokenManagement;
 using MarketAssistant.Agents.Tools;
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services;
 using MarketAssistant.Services.Mcp;
@@ -43,6 +44,7 @@ public class MarketChatSession : IDisposable
     private readonly MemoryManagementTools? _memoryTools;
     private readonly SessionSearchTools? _sessionSearchTools;
     private readonly KnowledgeGraphTools? _knowledgeGraphTools;
+    private readonly IPredictionDataTools? _predictionTools;
     private readonly ChatSessionPersistenceService? _sessionPersistence;
     private readonly MemoryExtractionService? _memoryExtraction;
     private readonly string _providerId;
@@ -59,6 +61,7 @@ public class MarketChatSession : IDisposable
     private string _sessionId = Guid.NewGuid().ToString("N");
     private string _currentStockCode = string.Empty;
     private string _analysisContext = string.Empty;
+    private string _predictionViewContext = string.Empty;
     private string? _cachedInstructions;
     private CancellationTokenSource? _currentCancellationTokenSource;
     private bool _disposed;
@@ -97,6 +100,7 @@ public class MarketChatSession : IDisposable
         MemoryManagementTools? memoryTools = null,
         SessionSearchTools? sessionSearchTools = null,
         KnowledgeGraphTools? knowledgeGraphTools = null,
+        IPredictionDataTools? predictionTools = null,
         AgentSkillsProvider? skillsProvider = null,
         TokenTrackingMiddleware? tokenTracking = null,
         AIContextProvider? compactionProvider = null,
@@ -114,6 +118,7 @@ public class MarketChatSession : IDisposable
         _memoryTools = memoryTools;
         _sessionSearchTools = sessionSearchTools;
         _knowledgeGraphTools = knowledgeGraphTools;
+        _predictionTools = predictionTools;
         _sessionPersistence = sessionPersistence;
         _memoryExtraction = memoryExtraction;
         _currentStockCode = SanitizeStockCode(initialStockCode);
@@ -197,6 +202,9 @@ public class MarketChatSession : IDisposable
 
         if (_knowledgeGraphTools != null)
             _searchToolCache.AddRange(_knowledgeGraphTools.GetFunctions().Select(f => (AITool)f));
+
+        if (_predictionTools != null)
+            _searchToolCache.AddRange(_predictionTools.GetFunctions().Select(f => (AITool)f));
 
         _logger.LogInformation("加载工具完成，数量: {Count}", _searchToolCache.Count);
 
@@ -573,6 +581,16 @@ public class MarketChatSession : IDisposable
     }
 
     /// <summary>
+    /// 注入用户当前正在查看的预测市场视图上下文（事件 / 市场 / outcome 标识与报价摘要）。
+    /// 让追问不必复述标识；传空串表示离开预测视图。指令随每轮下发，下一轮即生效。
+    /// </summary>
+    public void SetPredictionViewContext(string context)
+    {
+        _predictionViewContext = context ?? string.Empty;
+        _cachedInstructions = null;
+    }
+
+    /// <summary>
     /// 校验标的代码格式，不符合白名单（含换行/尖括号等提示词注入向量）时置空并告警。
     /// </summary>
     private string SanitizeStockCode(string? stockCode)
@@ -621,6 +639,30 @@ public class MarketChatSession : IDisposable
             sb.AppendLine(ExternalDataFence.Wrap(_analysisContext, "待分析的数据"));
             sb.AppendLine("</analysis_context>");
             sb.AppendLine();
+        }
+
+        if (_predictionTools != null)
+        {
+            sb.AppendLine("""
+                <prediction_market_protocol>
+                当前启用了 Polymarket 预测市场只读数据。这里的价格是 0–1 的隐含概率，不是资产价格；
+                展示概率时保留足够精度（如 0.0065 或 0.65%），不要套用资产价格的两位小数规则。
+                先搜索 Event，再读取具体 Market 的 conditionId 与 outcome tokenId；多候选 Event 不等于一个 Yes/No 问题。
+                不得把 conditionId 当作盘口/历史接口的 tokenId，也不得把 Yes/No 映射成做多/做空。
+                null 或缺失字段表示未知；查不到数据时明确说明，不得补造报价、历史或结算结果。
+                当前没有下注、钱包或交易能力，不得声称已经下单或持仓。
+                </prediction_market_protocol>
+                """);
+
+            if (_predictionViewContext.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("<prediction_view_context>");
+                sb.AppendLine("用户当前正在查看的预测市场视图。回答时默认指代这里的事件、市场与 outcome，无需用户复述标识；");
+                sb.AppendLine("标识仍需通过工具核对，视图摘要可能已过期。");
+                sb.AppendLine(ExternalDataFence.Wrap(_predictionViewContext, "用户当前查看的预测市场视图"));
+                sb.AppendLine("</prediction_view_context>");
+            }
         }
 
         sb.AppendLine("""

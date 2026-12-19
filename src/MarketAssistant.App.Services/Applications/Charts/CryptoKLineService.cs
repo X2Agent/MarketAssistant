@@ -1,6 +1,7 @@
 using MarketAssistant.Applications.Charts.Models;
-using MarketAssistant.Infrastructure;
+using MarketAssistant.Applications.ChainTokens;
 using MarketAssistant.DataProviders;
+using MarketAssistant.DataProviders.Web3;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -9,13 +10,15 @@ using static MarketAssistant.Infrastructure.Core.CryptoSymbolConverter;
 namespace MarketAssistant.Applications.Charts;
 
 /// <summary>
-/// 虚拟币K线数据服务实现，委托 BinanceMarketDataService 获取原始数据
+/// 虚拟币K线数据服务实现，委托 BinanceMarketDataService 获取原始数据；链上代币键 <c>chain:address</c> 委托 DEX 行情服务
 /// </summary>
 public class CryptoKLineService(
     BinanceMarketDataService binanceService,
+    ChainTokenMarketService chainTokenMarketService,
     ILogger<CryptoKLineService> logger) : IKLineService
 {
     private readonly BinanceMarketDataService _binanceService = binanceService;
+    private readonly ChainTokenMarketService _chainTokenMarketService = chainTokenMarketService;
     private readonly ILogger<CryptoKLineService> _logger = logger;
 
     /// <summary>
@@ -23,6 +26,11 @@ public class CryptoKLineService(
     /// </summary>
     public async Task<List<KLineData>> GetKLineDataAsync(string code, KLineType kLineType, int count = 250)
     {
+        if (CryptoAssetRef.IsChainToken(code))
+        {
+            return await _chainTokenMarketService.GetKLineAsync(code, kLineType, count);
+        }
+
         var interval = kLineType switch
         {
             KLineType.Daily => "1d",
@@ -76,7 +84,7 @@ public class CryptoKLineService(
         return result;
     }
 
-    private static void CalculatePriceChanges(List<KLineData> klineDataList)
+    internal static void CalculatePriceChanges(List<KLineData> klineDataList)
     {
         for (int i = 0; i < klineDataList.Count; i++)
         {

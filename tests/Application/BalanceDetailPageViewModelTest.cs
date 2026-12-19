@@ -4,6 +4,7 @@ using MarketAssistant.ViewModels;
 using MarketAssistant.ViewModels.Trading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using TestMarketAssistant.Trading;
 
 namespace TestMarketAssistant.Application;
 
@@ -18,7 +19,7 @@ public sealed class BalanceDetailPageViewModelTest
         var portfolio = CreatePortfolio();
         portfolio.Setup(p => p.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .Returns(completion.Task);
-        var viewModel = new BalanceDetailPageViewModel(portfolio.Object, NullLogger<BalanceDetailPageViewModel>.Instance);
+        var viewModel = CreateViewModel(portfolio);
 
         var commandTask = viewModel.RefreshCommand.ExecuteAsync(null);
 
@@ -41,7 +42,7 @@ public sealed class BalanceDetailPageViewModelTest
         var portfolio = CreatePortfolio();
         portfolio.Setup(p => p.GetAccountBalanceSummaryAsync(It.IsAny<CancellationToken>(), It.IsAny<bool>()))
             .ThrowsAsync(new HttpRequestException("network down"));
-        var viewModel = new BalanceDetailPageViewModel(portfolio.Object, NullLogger<BalanceDetailPageViewModel>.Instance);
+        var viewModel = CreateViewModel(portfolio);
 
         await viewModel.RefreshCommand.ExecuteAsync(null);
 
@@ -63,6 +64,15 @@ public sealed class BalanceDetailPageViewModelTest
         Assert.AreEqual(100m, viewModel.TotalValueUSDT);
     }
 
+    private static BalanceDetailPageViewModel CreateViewModel(Mock<CryptoPortfolioService> portfolio)
+    {
+        var environment = TradingTestEnvironment.Create(TradingMode.SpotDemo).Environment;
+        var runtimes = TradingRuntimeTestKit.CreateRuntimes(
+            TradingRuntimeTestKit.CreateRuntime(environment.DefaultEnvironment, portfolio: portfolio.Object));
+        return new BalanceDetailPageViewModel(
+            runtimes.Object, environment, NullLogger<BalanceDetailPageViewModel>.Instance);
+    }
+
     private static Mock<CryptoPortfolioService> CreatePortfolio() => new(
-        null!, null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
+        null!, null!, null!, null!, NullLogger<CryptoPortfolioService>.Instance);
 }

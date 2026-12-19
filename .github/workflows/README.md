@@ -6,12 +6,13 @@
 
 ### build.yml - 构建验证
 **触发条件：**
-- Push to: `main`, `develop`, `feat/*`
+- Push to: `main`, `develop`, `feat/**`, `fix/**`, `refactor/**`
 - Pull Request to: `main`, `develop`
+- 手动触发（workflow_dispatch）
 
 **任务：**
-- ✅ 在三个平台验证构建（Windows, macOS, Linux）
-- ✅ 不运行单元测试（不依赖环境变量）
+- ✅ `Code Quality` 执行格式检查、Release 警告门禁、Debug 测试项目构建与离线单测
+- ✅ Windows / macOS / Linux job 独立验证应用构建
 - ✅ 快速反馈构建问题
 
 **用途：** 开发过程中验证代码编译通过
@@ -19,19 +20,13 @@
 ### test.yml - 单元测试
 **触发条件：**
 - 手动触发（workflow_dispatch）
-- 可配置自动触发（默认关闭）
 
 **任务：**
-- ✅ 运行完整单元测试套件
-- ✅ 需要配置 GitHub Secrets（API Keys）
+- ✅ 运行 `unit.runsettings` 范围内的离线单元测试
 - ✅ 生成测试报告
 
-**用途：** 在配置好环境变量后运行完整测试
+**用途：** 单独重跑离线单元测试，不需要服务密钥
 
-**所需 Secrets：**
-- `OPENAI_API_KEY` - OpenAI API 密钥
-- `ZHITU_API_TOKEN` - 知图 API Token
-- `WEB_SEARCH_API_KEY` - 网络搜索 API 密钥
 
 ### release.yml - 发布构建
 **触发条件：**
@@ -78,7 +73,7 @@ curl https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash
 #### 1. 列出所有工作流
 
 ```powershell
-.\scripts\test-workflows.ps1 -Workflow list
+act -l
 ```
 
 或直接使用 act:
@@ -103,10 +98,10 @@ Stage  Job             Workflow               Event
 
 ```powershell
 # Dry run - 只查看将执行的步骤
-.\scripts\test-workflows.ps1 -Workflow build -DryRun
+act push -W .github/workflows/build.yml -n
 
 # 实际运行
-.\scripts\test-workflows.ps1 -Workflow build
+act push -W .github/workflows/build.yml
 ```
 
 或使用 act:
@@ -123,10 +118,10 @@ act push -W .github/workflows/build.yml
 
 ```powershell
 # 只测试 Windows 构建
-.\scripts\test-workflows.ps1 -Workflow build -Job build-windows
+act push -W .github/workflows/build.yml -j build-windows
 
 # 只测试 macOS 构建
-.\scripts\test-workflows.ps1 -Workflow build -Job build-macos
+act push -W .github/workflows/build.yml -j build-macos
 ```
 
 或使用 act:
@@ -138,15 +133,15 @@ act push -W .github/workflows/build.yml -j build-windows
 #### 4. 测试单元测试工作流
 
 ```powershell
-# 测试 test.yml（需要配置环境变量）
-.\scripts\test-workflows.ps1 -Workflow test
+# 本地检查手动单测工作流
+act workflow_dispatch -W .github/workflows/test.yml -n
 ```
 
 #### 5. 测试 release.yml
 
 ```powershell
 # ⚠️ 警告：release 工作流会执行完整构建，耗时较长
-.\scripts\test-workflows.ps1 -Workflow release -DryRun
+act workflow_dispatch -W .github/workflows/release.yml -n
 ```
 
 ### act 常用命令
@@ -174,7 +169,8 @@ act -v
 act -P ubuntu-latest=catthehacker/ubuntu:act-latest
 
 # 传递 secrets
-act --secret-file .github/workflows/.act/secrets
+# 离线单元测试不需要服务密钥；不要传入个人凭证
+act workflow_dispatch -W .github/workflows/test.yml -n
 ```
 
 ---
@@ -186,7 +182,7 @@ act --secret-file .github/workflows/.act/secrets
 ```yaml
 on:
   push:
-    branches: [ main, develop, feat/* ]  # 监听这些分支的 push
+    branches: [ main, develop, 'feat/**', 'fix/**', 'refactor/**' ]  # 监听这些分支的 push
   pull_request:
     branches: [ main, develop ]          # PR 到这些分支时触发
 ```
@@ -204,9 +200,9 @@ on:
 ```
 
 **Jobs:**
-1. **test** - 运行单元测试（Ubuntu）
+1. **test** - 运行 `unit.runsettings` 范围内的离线单元测试（Ubuntu）
 
-**注意：** 需要在 GitHub 仓库 Settings → Secrets and variables → Actions 中配置所需的 API 密钥
+无需服务密钥；工作流仅运行 `unit.runsettings` 纳入的离线单元测试
 
 ### release.yml 配置
 
@@ -239,7 +235,7 @@ on:
 ### test.yml 验证
 
 - [ ] 语法正确
-- [ ] GitHub Secrets 已配置
+- [ ] Secrets 不适用于离线单元测试
 - [ ] 单元测试运行成功
 
 ### release.yml 验证
@@ -263,8 +259,8 @@ act push -W .github/workflows/build.yml -n
 # 3. 测试 Windows 构建
 act push -W .github/workflows/build.yml -j build-windows
 
-# 4. 测试 test.yml（需要配置环境变量）
-act workflow_dispatch -W .github/workflows/test.yml
+# 4. 本地检查手动单测工作流
+act workflow_dispatch -W .github/workflows/test.yml -n
 ```
 
 ---
@@ -333,7 +329,7 @@ gh pr create --base main
 gh workflow run test.yml
 ```
 
-**注意：** 确保已在仓库 Settings → Secrets and variables → Actions 中配置所需的 API 密钥。
+自动门禁已移至 `Build / Code Quality`。若分支保护依赖旧的单测检查，维护者需要先确认新检查可用，再更新必需检查。
 
 ### 触发 release.yml
 
@@ -433,7 +429,7 @@ certutil -encode certificate.p12 certificate.base64
 
 ## 💡 最佳实践
 
-1. **本地先测试** - 使用 act 验证后再推送
+1. **本地先验证** - 先运行仓库规定的构建与离线测试；需要检查 Actions 语法时再用 act
 2. **小步提交** - 分步验证工作流更改
 3. **使用 Dry Run** - 先 dry run 再实际运行
 4. **监控用量** - 注意 GitHub Actions 使用时间

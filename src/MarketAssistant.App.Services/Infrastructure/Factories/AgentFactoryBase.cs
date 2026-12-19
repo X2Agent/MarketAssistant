@@ -3,11 +3,9 @@ using MarketAssistant.Agents.Analysts;
 using MarketAssistant.Agents.Analysts.Attributes;
 using MarketAssistant.Agents.Middleware;
 using MarketAssistant.Agents.Tools.Abstractions;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services.Market;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Infrastructure.Factories;
@@ -26,8 +24,12 @@ public abstract class AgentFactoryBase(
 
     /// <summary>
     /// 基于 agentType 上的 <see cref="RequiresToolsAttribute"/> 与指定市场类型解析工具列表。
+    /// <paramref name="toolOverrides"/> 按工具接口类型直接提供实例（如随交易环境创建的工具），未覆盖的从 Keyed 注册解析。
     /// </summary>
-    protected IList<AITool> ResolveToolsFor(Type agentType, MarketType marketType)
+    protected IList<AITool> ResolveToolsFor(
+        Type agentType,
+        MarketType marketType,
+        IReadOnlyDictionary<Type, object>? toolOverrides = null)
     {
         var tools = new List<AITool>();
         var resolvedCount = 0;
@@ -35,7 +37,9 @@ public abstract class AgentFactoryBase(
         var toolAttributes = agentType.GetCustomAttributes<RequiresToolsAttribute>().ToList();
         foreach (var attr in toolAttributes)
         {
-            var toolService = ServiceProvider.GetKeyedService(attr.ToolInterfaceType, marketType);
+            var toolService = toolOverrides is not null && toolOverrides.TryGetValue(attr.ToolInterfaceType, out var overridden)
+                ? overridden
+                : ServiceProvider.GetKeyedService(attr.ToolInterfaceType, marketType);
             if (toolService is IToolsProvider provider)
             {
                 var providerTools = provider.GetFunctions().ToList();

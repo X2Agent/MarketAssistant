@@ -2,7 +2,9 @@ using MarketAssistant.Agents;
 using MarketAssistant.Agents.ContextProviders;
 using MarketAssistant.Agents.Middleware;
 using MarketAssistant.Agents.Tools;
+using MarketAssistant.Agents.Tools.Abstractions;
 using MarketAssistant.Services;
+using MarketAssistant.Services.Market;
 using MarketAssistant.Services.Mcp;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.Logging;
@@ -36,6 +38,8 @@ public class MarketChatSessionFactory(
     LayeredMemoryContextProvider layeredMemoryProvider,
     ChatSessionPersistenceService sessionPersistence,
     MemoryExtractionService memoryExtraction,
+    MarketContext marketContext,
+    IServiceProvider serviceProvider,
     AgentSkillsProvider? skillsProvider = null) : IMarketChatSessionFactory
 {
     private readonly IChatClientFactory _chatClientFactory = chatClientFactory;
@@ -51,12 +55,15 @@ public class MarketChatSessionFactory(
     private readonly LayeredMemoryContextProvider _layeredMemoryProvider = layeredMemoryProvider;
     private readonly ChatSessionPersistenceService _sessionPersistence = sessionPersistence;
     private readonly MemoryExtractionService _memoryExtraction = memoryExtraction;
+    private readonly MarketContext _marketContext = marketContext;
+    private readonly IServiceProvider _serviceProvider = serviceProvider;
 
     public MarketChatSession Create(string? initialStockCode = null)
     {
         var runtime = _chatClientFactory.CreateRuntime();
         var logger = _loggerFactory.CreateLogger<MarketChatSession>();
         var compactionProvider = _compactionProviderFactory.Create(runtime.Client);
+        var predictionTools = _serviceProvider.GetKeyedService<IPredictionDataTools>(_marketContext.CurrentMarket);
 
         return new MarketChatSession(
             runtime.Client,
@@ -66,6 +73,7 @@ public class MarketChatSessionFactory(
             memoryTools: _memoryTools,
             sessionSearchTools: _sessionSearchTools,
             knowledgeGraphTools: _knowledgeGraphTools,
+            predictionTools: predictionTools,
             skillsProvider: _skillsProvider,
             tokenTracking: _tokenTracking,
             compactionProvider: compactionProvider,

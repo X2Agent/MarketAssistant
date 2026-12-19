@@ -1,16 +1,21 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MarketAssistant.Applications.TrackRecord;
 using MarketAssistant.Infrastructure.Extensions;
 using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Notification;
 using MarketAssistant.Services.Trading;
+using MarketAssistant.Trading.Abstractions;
 using MarketAssistant.Trading.Models;
 using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.ViewModels.Trading;
 
+/// <summary>
+/// 单个交易环境的策略配置：策略列表、新建表单与该环境的风控设置。绑定一个固定环境的运行时，
+/// 多个环境各有一个实例；在哪个环境的分组里创建，策略就属于哪个环境。
+/// </summary>
 public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
 {
     private readonly TradingStrategyService _strategyService;
@@ -19,174 +24,98 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
     private readonly IDialogService _dialogService;
     private readonly CryptoPortfolioService _portfolioService;
     private readonly INotificationService _notificationService;
+    private readonly TrackRecordService _trackRecordService;
+    private readonly IExchangeClient _exchangeClient;
+    private readonly IExchangeInstruments? _instruments;
+    private readonly Func<bool> _isEnvironmentConfigured;
+    private Task? _symbolsLoadTask;
     private bool _disposed;
+
+    /// <summary>本页绑定的交易环境。</summary>
+    public TradingEnvironment Environment { get; }
+
+    /// <summary>新建表单头部标明的环境名：策略创建后只在这个环境运行，换环境要先切环境筛选条。</summary>
+    public string EnvironmentDisplayName => TradingEnvironmentService.GetDisplayName(Environment);
+
+    /// <summary>
+    /// 策略列表标题下的口径说明：各场所的「当前价」含义不同（币安、OKX 是成交价，Hyperliquid 是买卖盘中间价），
+    /// 触发条件按哪一种判断要让用户看见，而不是在后台强行对齐。
+    /// </summary>
+    public string PriceKindHint => $"触发条件按{_marketMonitor.PriceKind.GetDescription()}判断";
 
     public ObservableCollection<TradingStrategy> Strategies { get; } = [];
 
-    [ObservableProperty] private string _newSymbol = string.Empty;
-
-    /// <summary>当前选择的场景卡片（UI 唯一创建入口：智能策略 / 省心定投 / 区间网格）。</summary>
-    [ObservableProperty] private ScenarioKind _selectedScenario = ScenarioKind.AISmart;
-
-    /// <summary>当前选择的风险档案，驱动场景参数预填与引擎兜底护栏。</summary>
-    [ObservableProperty] private RiskProfile _selectedProfile = RiskProfile.Balanced;
-
-    partial void OnSelectedScenarioChanged(ScenarioKind value)
-    {
-        OnPropertyChanged(nameof(IsAISmartScenario));
-        OnPropertyChanged(nameof(IsDCAScenario));
-        OnPropertyChanged(nameof(IsGridScenario));
-        ApplyScenarioPreset();
-    }
-
-    partial void OnSelectedProfileChanged(RiskProfile value)
-    {
-        OnPropertyChanged(nameof(IsConservativeProfile));
-        OnPropertyChanged(nameof(IsBalancedProfile));
-        OnPropertyChanged(nameof(IsAggressiveProfile));
-        ApplyScenarioPreset();
-    }
-
-    public bool IsAISmartScenario
-    {
-        get => SelectedScenario == ScenarioKind.AISmart;
-        set { if (value) SelectedScenario = ScenarioKind.AISmart; }
-    }
-
-    public bool IsDCAScenario
-    {
-        get => SelectedScenario == ScenarioKind.DCA;
-        set { if (value) SelectedScenario = ScenarioKind.DCA; }
-    }
-
-    public bool IsGridScenario
-    {
-        get => SelectedScenario == ScenarioKind.Grid;
-        set { if (value) SelectedScenario = ScenarioKind.Grid; }
-    }
-
-    public bool IsConservativeProfile
-    {
-        get => SelectedProfile == RiskProfile.Conservative;
-        set { if (value) SelectedProfile = RiskProfile.Conservative; }
-    }
-
-    public bool IsBalancedProfile
-    {
-        get => SelectedProfile == RiskProfile.Balanced;
-        set { if (value) SelectedProfile = RiskProfile.Balanced; }
-    }
-
-    public bool IsAggressiveProfile
-    {
-        get => SelectedProfile == RiskProfile.Aggressive;
-        set { if (value) SelectedProfile = RiskProfile.Aggressive; }
-    }
-
-    // ---- 智能策略（AI）参数 ----
-    [ObservableProperty] private string _aiBudgetUsdt = string.Empty;
-    [ObservableProperty] private string _aiIntervalSeconds = string.Empty;
-    [ObservableProperty] private string _aiConfidenceThreshold = string.Empty;
-    [ObservableProperty] private string _aiMaxPositionPercent = string.Empty;
-    [ObservableProperty] private string _aiStopLossPercent = string.Empty;
-    [ObservableProperty] private string _aiTakeProfitPercent = string.Empty;
-    [ObservableProperty] private bool _isAiTrailingExit;
-    [ObservableProperty] private string _aiTrailingPercent = string.Empty;
-    [ObservableProperty] private bool _aiShadowMode;
-
-    /// <summary>maker 优先：先挂 post-only 限价，拒单立即回退市价（省 maker/taker 费率差）。</summary>
-    [ObservableProperty] private bool _aiMakerFirst;
-    [ObservableProperty] private OrderSide _aiSide = OrderSide.Buy;
-
-    [ObservableProperty] private bool _isCreating;
-
     /// <summary>
-    /// 表单校验错误信息。非空时显示在创建按钮旁。
+    /// AI 信号策略的影子战绩与实盘闸门预检（只读）。严格只读：只复用 TrackRecordService 的展示口径，
+    /// 不改策略、风控与准入判定；读取失败只在策略区自己的位置提示，不让整页变成失败态。
     /// </summary>
-    [ObservableProperty] private string _validationError = string.Empty;
+    public ObservableCollection<AiStrategyRecordRow> AiStrategies { get; } = [];
 
-    // ---- 网格参数 ----
-    [ObservableProperty] private string _gridUpperPrice = string.Empty;
-    [ObservableProperty] private string _gridLowerPrice = string.Empty;
-    [ObservableProperty] private string _gridCount = "10";
-    [ObservableProperty] private string _gridQuantityPerGrid = string.Empty;
-    [ObservableProperty] private string _gridStopLossPrice = string.Empty;
-    [ObservableProperty] private string _gridTakeProfitPrice = string.Empty;
+    /// <summary>AI 影子战绩读取失败的原因；空串表示没有失败。读取失败不会被当成「还没有 AI 策略」。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAiStrategyError))]
+    private string _aiStrategyError = string.Empty;
 
-    // ---- DCA 参数 ----
-    [ObservableProperty] private string _dcaIntervalSeconds = "86400";
-    [ObservableProperty] private string _dcaAmountPerInterval = string.Empty;
-    [ObservableProperty] private string _dcaMaxBuyPrice = string.Empty;
-    [ObservableProperty] private string _dcaDoubleBuyBelowPrice = string.Empty;
-    [ObservableProperty] private string _dcaTakeProfitPercent = string.Empty;
-    [ObservableProperty] private string _dcaStopLossPercent = string.Empty;
-    [ObservableProperty] private bool _dcaStopLossSellOut;
+    [ObservableProperty]
+    private bool _hasAiStrategies;
 
-    /// <summary>
-    /// 按当前风险档案与场景预填表单参数（网格区间需现价，仅预填格数）。
-    /// </summary>
-    private void ApplyScenarioPreset()
-    {
-        switch (SelectedScenario)
-        {
-            case ScenarioKind.AISmart:
-                var ai = ScenarioPresets.GetAISignalPreset(SelectedProfile);
-                AiIntervalSeconds = ai.AnalysisIntervalSeconds.ToString();
-                AiConfidenceThreshold = ai.ConfidenceThreshold.ToString();
-                AiMaxPositionPercent = ai.MaxPositionPercent.ToString(CultureInfo.InvariantCulture);
-                AiStopLossPercent = ai.StopLossPercent.ToString(CultureInfo.InvariantCulture);
-                AiTakeProfitPercent = ai.TakeProfitPercent.ToString(CultureInfo.InvariantCulture);
-                IsAiTrailingExit = ai.ExitStyle == ExitStyle.TrailingStop;
-                AiTrailingPercent = ai.TrailingPercent.ToString(CultureInfo.InvariantCulture);
-                break;
-
-            case ScenarioKind.DCA:
-                var dca = ScenarioPresets.GetDcaPreset(SelectedProfile);
-                DcaIntervalSeconds = dca.IntervalSeconds.ToString();
-                DcaTakeProfitPercent = dca.TakeProfitPercent.ToString(CultureInfo.InvariantCulture);
-                DcaStopLossPercent = dca.StopLossPercent.ToString(CultureInfo.InvariantCulture);
-                DcaStopLossSellOut = dca.StopLossSellOut;
-                break;
-
-            case ScenarioKind.Grid:
-                GridCount = ScenarioPresets.GetGridPreset(SelectedProfile).GridCount.ToString();
-                break;
-        }
-    }
+    public bool HasAiStrategyError => AiStrategyError.Length > 0;
 
     // 风控配置
     [ObservableProperty] private RiskConfig _riskConfig = new();
 
     /// <summary>
-    /// MarketMonitor 是否正在运行。策略标为 Active 后，只有监控运行中才会真正触发交易。
+    /// MarketMonitor（本环境的执行引擎）是否正在运行。策略的「运行中」就是引擎在执行它，没有单独的总开关：
+    /// 启用 / 创建策略会拉起引擎，暂停或删除最后一条运行中的策略会停掉引擎。
     /// </summary>
     [ObservableProperty] private bool _isMonitorRunning;
 
-    /// <summary>监控状态标签文案。</summary>
-    public string MonitorStatusText => IsMonitorRunning ? "监控运行中" : "监控未启动";
+    /// <summary>
+    /// 标为「运行中」却没有被执行的策略数。引擎在应用重启后是关闭的，重启前运行中的策略不会自动恢复，
+    /// 这个数大于 0 时策略区顶部出现「恢复运行 / 全部暂停」提示条；平时（引擎运行中，或没有运行中的策略）恒为 0。
+    /// </summary>
+    public int PendingResumeCount => IsMonitorRunning ? 0 : Strategies.Count(strategy => strategy.Status == StrategyStatus.Active);
 
-    partial void OnIsMonitorRunningChanged(bool value) => OnPropertyChanged(nameof(MonitorStatusText));
+    public bool HasPendingResume => PendingResumeCount > 0;
+
+    public string PendingResumeMessage =>
+        $"有 {PendingResumeCount} 条策略标记为运行中，但当前没有在运行，不会触发交易：应用重启后不会自动恢复，需要你确认。";
+
+    partial void OnIsMonitorRunningChanged(bool value) => NotifyPendingResumeChanged();
+
+    private void NotifyPendingResumeChanged()
+    {
+        OnPropertyChanged(nameof(PendingResumeCount));
+        OnPropertyChanged(nameof(HasPendingResume));
+        OnPropertyChanged(nameof(PendingResumeMessage));
+    }
 
     public StrategyConfigViewModel(
-        TradingStrategyService strategyService,
-        TradingDataService dataService,
-        MarketMonitor marketMonitor,
+        TradingVenueRuntime runtime,
+        Func<bool> isEnvironmentConfigured,
         IDialogService dialogService,
-        CryptoPortfolioService portfolioService,
         INotificationService notificationService,
+        TrackRecordService trackRecordService,
         ILogger<StrategyConfigViewModel> logger)
         : base(logger)
     {
-        _strategyService = strategyService;
-        _dataService = dataService;
-        _marketMonitor = marketMonitor;
+        Environment = runtime.Environment;
+        _strategyService = runtime.Strategies;
+        _dataService = runtime.DataService;
+        _marketMonitor = runtime.Monitor;
         _dialogService = dialogService;
-        _portfolioService = portfolioService;
+        _portfolioService = runtime.Portfolio;
         _notificationService = notificationService;
+        _trackRecordService = trackRecordService;
+        _exchangeClient = runtime.ExchangeClient;
+        _instruments = runtime.ExchangeClient as IExchangeInstruments;
+        _isEnvironmentConfigured = isEnvironmentConfigured;
         IsMonitorRunning = _marketMonitor.IsRunning;
         _marketMonitor.StatusChanged += OnMonitorStatusChanged;
+        Strategies.CollectionChanged += (_, _) => NotifyPendingResumeChanged();
         ApplyScenarioPreset();
         SetRetryCommand(() => LoadStrategiesAsync());
+        _symbolsLoadTask = LoadTradingSymbolsAsync();
         _ = LoadStrategiesAsync();
     }
 
@@ -208,255 +137,56 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
         await LoadAsync(async _ =>
         {
             RiskConfig = await _dataService.LoadRiskConfigAsync();
-            var strategies = await _dataService.GetAllStrategiesAsync();
-            Strategies.Clear();
-            foreach (var s in strategies)
-                Strategies.Add(s);
+            await RefreshStrategyListAsync();
 
             return true;
         }, "加载策略列表");
     }
 
-    [RelayCommand]
-    private async Task CreateStrategyAsync()
+    /// <summary>
+    /// 重读策略列表与 AI 影子战绩：策略启停、新建与删除都会改变战绩口径，所以两者永远一起重读。
+    /// </summary>
+    private async Task RefreshStrategyListAsync()
     {
-        if (string.IsNullOrWhiteSpace(NewSymbol))
-        {
-            ValidationError = "请填写交易对（如 BTCUSDT）";
-            return;
-        }
+        var strategies = await _dataService.GetAllStrategiesAsync();
+        Strategies.Clear();
+        foreach (var strategy in strategies)
+            Strategies.Add(strategy);
 
-        await SafeExecuteAsync(async () =>
-        {
-            ValidationError = string.Empty;
-            var symbol = CryptoSymbolConverter.ToBinanceFormat(NewSymbol);
-
-            TradingStrategy? strategy;
-            try
-            {
-                strategy = SelectedScenario switch
-                {
-                    ScenarioKind.AISmart => BuildAISignalStrategy(symbol),
-                    ScenarioKind.DCA => BuildDCAStrategy(symbol),
-                    ScenarioKind.Grid => BuildGridStrategy(symbol),
-                    _ => null
-                };
-            }
-            catch (FormatException ex)
-            {
-                ValidationError = ex.Message;
-                return;
-            }
-
-            if (strategy == null)
-                return; // 校验失败，ValidationError 已设置
-
-            await _strategyService.SaveStrategyAsync(strategy);
-            Strategies.Insert(0, strategy);
-
-            // 安全警示必须显式可见：本应用没有交易所原生条件单兜底，
-            // 止损/止盈/追踪止损全部由客户端按秒轮询执行，进程退出或网络中断期间不生效
-            _notificationService.ShowWarning(
-                "注意：止损/止盈/追踪止损由本程序每秒轮询执行，程序退出或断网期间不会触发，请勿完全依赖程序止损。");
-
-            ClearForm();
-        }, "创建策略");
-    }
-
-    /// <summary>构建智能策略（AI 信号）。止损/止盈价由 AI 决策给出，此处仅保存档案预设约束。</summary>
-    private TradingStrategy? BuildAISignalStrategy(string symbol)
-    {
-        if (!decimal.TryParse(AiBudgetUsdt, NumberStyles.Float, CultureInfo.InvariantCulture, out var budget) || budget <= 0)
-        {
-            ValidationError = "请填写有效的单次开仓预算（USDT）";
-            return null;
-        }
-        if (budget < RiskConfig.MinOrderAmount)
-        {
-            ValidationError = $"预算 {budget:F2} USDT 低于最小下单金额 {RiskConfig.MinOrderAmount:F2} USDT，容易被交易所拒绝";
-            return null;
-        }
-
-        var aiParams = new AISignalParams
-        {
-            RiskProfile = SelectedProfile.ToString(),
-            BudgetUsdt = budget,
-            AnalysisIntervalSeconds = ParseIntOr(AiIntervalSeconds, 600),
-            ConfidenceThreshold = ParseIntOr(AiConfidenceThreshold, 65),
-            MaxPositionPercent = ParseDecimalOr(AiMaxPositionPercent, 10),
-            StopLossPercent = ParseDecimalOr(AiStopLossPercent, 8),
-            TakeProfitPercent = ParseDecimalOr(AiTakeProfitPercent, 15),
-            ExitStyle = IsAiTrailingExit ? "TrailingStop" : "FixedStop",
-            TrailingPercent = ParseDecimalOr(AiTrailingPercent, 5),
-            ShadowMode = AiShadowMode,
-            EntryOrderStyle = AiMakerFirst ? "MakerFirst" : "Market"
-        };
-
-        return new TradingStrategy
-        {
-            Symbol = symbol,
-            Type = StrategyType.AISignal,
-            Status = StrategyStatus.Active,
-            Side = AiSide,
-            // AI 场景的 Quantity 语义为单次开仓预算（USDT），实际下单量由执行器按置信度换算
-            Quantity = budget,
-            MaxPositionPercent = aiParams.MaxPositionPercent,
-            CustomParams = JsonSerializer.Serialize(aiParams)
-        };
-    }
-
-    /// <summary>构建省心定投策略。金额必须满足交易所最小下单金额，避免被拒后策略自动暂停。</summary>
-    private TradingStrategy? BuildDCAStrategy(string symbol)
-    {
-        if (!decimal.TryParse(DcaAmountPerInterval, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount) || amount <= 0)
-        {
-            ValidationError = "请填写有效的定投金额（USDT）";
-            return null;
-        }
-        if (amount < RiskConfig.MinOrderAmount)
-        {
-            ValidationError = $"定投金额 {amount:F2} USDT 低于最小下单金额 {RiskConfig.MinOrderAmount:F2} USDT，会被交易所拒绝";
-            return null;
-        }
-
-        var dcaParams = new DCAParams
-        {
-            RiskProfile = SelectedProfile.ToString(),
-            AmountPerInterval = amount,
-            IntervalSeconds = ParseIntOr(DcaIntervalSeconds, 86400),
-            MaxBuyPrice = ParseDecimalOr(DcaMaxBuyPrice, 0),
-            DoubleBuyBelowPrice = ParseDecimalOr(DcaDoubleBuyBelowPrice, 0),
-            TakeProfitPercent = ParseDecimalOr(DcaTakeProfitPercent, 0),
-            StopLossPercent = ParseDecimalOr(DcaStopLossPercent, 0),
-            StopLossSellOut = DcaStopLossSellOut
-        };
-
-        return new TradingStrategy
-        {
-            Symbol = symbol,
-            Type = StrategyType.DCA,
-            Status = StrategyStatus.Active,
-            Side = OrderSide.Buy,
-            TriggerPrice = dcaParams.MaxBuyPrice,
-            // DCA 的 Quantity 存储每次定投的 USDT 金额（代币数量在执行时按实时价格换算）
-            Quantity = amount,
-            CustomParams = JsonSerializer.Serialize(dcaParams)
-        };
-    }
-
-    /// <summary>构建区间网格策略。校验间距覆盖双边手续费，破网护栏未填时按档案百分比自动生成。</summary>
-    private TradingStrategy? BuildGridStrategy(string symbol)
-    {
-        if (!decimal.TryParse(GridUpperPrice, NumberStyles.Float, CultureInfo.InvariantCulture, out var upper) ||
-            !decimal.TryParse(GridLowerPrice, NumberStyles.Float, CultureInfo.InvariantCulture, out var lower) ||
-            !int.TryParse(GridCount, NumberStyles.Integer, CultureInfo.InvariantCulture, out var gridCount) ||
-            !decimal.TryParse(GridQuantityPerGrid, NumberStyles.Float, CultureInfo.InvariantCulture, out var qtyPerGrid))
-        {
-            ValidationError = "请填写完整的网格参数（上界价格、下界价格、网格数量、每格数量）";
-            return null;
-        }
-        if (upper <= lower || gridCount < 2 || qtyPerGrid <= 0)
-        {
-            ValidationError = "网格参数无效：上界须高于下界，网格数量 ≥ 2，每格数量 > 0";
-            return null;
-        }
-
-        // 间距必须覆盖双边手续费（单边 0.1%），否则每格利润被手续费吃掉
-        var midPrice = (upper + lower) / 2m;
-        var spacingPercent = midPrice > 0 ? (upper - lower) / gridCount / midPrice * 100m : 0;
-        if (spacingPercent < 0.2m)
-        {
-            ValidationError = $"网格间距 {spacingPercent:F3}% 低于双边手续费（0.2%），请加宽区间或减少格数";
-            return null;
-        }
-
-        var gridPreset = ScenarioPresets.GetGridPreset(SelectedProfile);
-        var gridParams = new GridTradingParams
-        {
-            RiskProfile = SelectedProfile.ToString(),
-            UpperPrice = upper,
-            LowerPrice = lower,
-            GridCount = gridCount,
-            QuantityPerGrid = qtyPerGrid,
-            // 破网护栏未填时按风险档案百分比自动生成，保证护栏永不缺失
-            StopLossPrice = ParseDecimalOrNullable(GridStopLossPrice) ?? lower * (1 - gridPreset.BreakoutStopLossPercent / 100m),
-            TakeProfitPrice = ParseDecimalOrNullable(GridTakeProfitPrice) ?? upper * (1 + gridPreset.BreakoutTakeProfitPercent / 100m)
-        };
-
-        return new TradingStrategy
-        {
-            Symbol = symbol,
-            Type = StrategyType.GridTrading,
-            Status = StrategyStatus.Active,
-            Side = OrderSide.Buy,
-            TriggerPrice = lower,
-            Quantity = qtyPerGrid,
-            CustomParams = JsonSerializer.Serialize(gridParams)
-        };
+        await LoadAiStrategiesAsync();
     }
 
     /// <summary>
-    /// 按当前价与风险档案自动生成网格区间（含破网护栏），消除手工定价门槛。
+    /// 只重读策略列表：紧急停止会批量暂停策略，列表要跟着变。不走 <see cref="LoadStrategiesAsync"/>——
+    /// 它连风险设置一起重读，会覆盖尚未保存的修改，也会让整块内容退回加载态。
+    /// AI 影子战绩跟着列表一起重读：策略启停、新建与删除都会改变它的口径。
     /// </summary>
     [RelayCommand]
-    private async Task GenerateGridRangeAsync()
+    private async Task ReloadStrategiesAsync()
     {
-        if (string.IsNullOrWhiteSpace(NewSymbol))
+        await SafeExecuteAsync(RefreshStrategyListAsync, "刷新策略列表");
+    }
+
+    /// <summary>
+    /// AI 策略影子战绩与闸门预检是策略区里的独立一块：这一块读取失败只在它自己的位置报错，
+    /// 不让整块策略区变成失败态，也不与「还没有 AI 策略」混淆。
+    /// </summary>
+    private async Task LoadAiStrategiesAsync()
+    {
+        try
         {
-            ValidationError = "请先填写交易对";
-            return;
+            var records = await _trackRecordService.GetAiStrategyRecordsAsync(Environment);
+            Replace(AiStrategies, records.Select(record => new AiStrategyRecordRow(record)));
+            AiStrategyError = string.Empty;
         }
-        if (!decimal.TryParse(GridQuantityPerGrid, NumberStyles.Float, CultureInfo.InvariantCulture, out var qtyPerGrid) || qtyPerGrid <= 0)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ValidationError = "请先填写每格数量，再生成网格区间";
-            return;
+            Logger?.LogWarning(ex, "加载 AI 策略影子战绩失败");
+            AiStrategies.Clear();
+            AiStrategyError = ErrorMessageMapper.GetUserFriendlyMessageWithContext(ex, "读取 AI 策略影子战绩");
         }
 
-        await SafeExecuteAsync(async () =>
-        {
-            ValidationError = string.Empty;
-            var symbol = CryptoSymbolConverter.ToBinanceFormat(NewSymbol);
-            var lastPrice = await _portfolioService.GetLatestPriceAsync(symbol);
-            if (lastPrice is not > 0)
-            {
-                ValidationError = $"无法获取 {symbol} 当前价格，请检查交易对或手动填写区间";
-                return;
-            }
-
-            var gridParams = ScenarioPresets.CreateGridParams(SelectedProfile, lastPrice.Value, qtyPerGrid);
-            GridUpperPrice = gridParams.UpperPrice.ToString(CultureInfo.InvariantCulture);
-            GridLowerPrice = gridParams.LowerPrice.ToString(CultureInfo.InvariantCulture);
-            GridCount = gridParams.GridCount.ToString();
-            GridStopLossPrice = gridParams.StopLossPrice?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-            GridTakeProfitPrice = gridParams.TakeProfitPrice?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-        }, "生成网格区间");
-    }
-
-    private static int ParseIntOr(string? text, int fallback)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return fallback;
-        if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value > 0)
-            return value;
-        throw new FormatException("非空整数参数必须是大于 0 的有效整数");
-    }
-
-    private static decimal ParseDecimalOr(string? text, decimal fallback)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return fallback;
-        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0)
-            return value;
-        throw new FormatException("非空数值参数必须是大于 0 的有效数字，不能包含其他字符");
-    }
-
-    private static decimal? ParseDecimalOrNullable(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
-        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0)
-            return value;
-        throw new FormatException("非空数值参数必须是大于 0 的有效数字，不能包含其他字符");
+        HasAiStrategies = AiStrategies.Count > 0;
     }
 
     [RelayCommand]
@@ -474,6 +204,19 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
                 ? StrategyStatus.Paused
                 : StrategyStatus.Active;
 
+            // 能力闸门的第一道（第二道在 ExchangeConditionOrderService）：场所不支持追踪止损时不启动依赖它的策略，
+            // 不能让用户以为交易所侧有追踪保护
+            if (newStatus == StrategyStatus.Active && UsesTrailingStop(strategy) && !_exchangeClient.SupportsTrailingStop)
+            {
+                throw new FriendlyException(
+                    $"{_exchangeClient.ExchangeName} 暂不支持交易所侧追踪止损，无法启动该策略；可删除后改用固定止盈止损重新创建");
+            }
+
+            // 启动策略 = 让引擎去执行它：先确保引擎在运行（实盘首次需确认），再标记为运行中。
+            // 用户取消或引擎启动失败时策略状态保持不变
+            if (newStatus == StrategyStatus.Active && !await EnsureMonitorRunningAsync(strategy))
+                return;
+
             await _strategyService.UpdateStrategyStatusAsync(strategy.Id, newStatus);
             strategy.Status = newStatus;
 
@@ -484,16 +227,99 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
                 Strategies.Insert(index, strategy);
             }
 
-            // 启动策略后若监控未运行，提示用户需在交易监控页启动监控才会自动交易
-            if (newStatus == StrategyStatus.Active && !_marketMonitor.IsRunning)
-            {
-                await _dialogService.ShowMessageAsync(
-                    "策略已启动",
-                    "策略已标记为运行中，但市场监控未启动，暂不会自动交易。请到「交易监控」页面点击「启动监控」后才会根据实时价格触发交易。",
-                    "知道了");
-            }
+            if (newStatus == StrategyStatus.Paused)
+                await StopMonitorWhenNoRunningStrategyAsync();
+
+            // AI 影子战绩里每个策略的状态跟着启停变
+            await LoadAiStrategiesAsync();
         }, "切换策略状态");
     }
+
+    /// <summary>
+    /// 让本环境的引擎运行起来；已在运行直接返回。引擎一启动，该环境所有运行中的策略会一起开始执行，
+    /// 所以实盘环境下只要其中有会下真单的策略（非影子模式），启动前就要用户确认；测试网 / Demo 是虚拟资金，不确认。
+    /// </summary>
+    /// <param name="startingStrategy">正在启用 / 创建、尚未落库为运行中的策略；计入确认文案与「是否有真单策略」的判断。</param>
+    /// <param name="confirmedByCaller">调用方（创建实盘策略）已经向用户确认过会用真实资金下单，这里不再重复确认。</param>
+    /// <returns>false 表示用户取消，什么都没启动。</returns>
+    /// <exception cref="FriendlyException">紧急停止期间引擎拒绝启动；其余启动失败（接入校验等）由引擎自己抛出。</exception>
+    private async Task<bool> EnsureMonitorRunningAsync(TradingStrategy? startingStrategy = null, bool confirmedByCaller = false)
+    {
+        if (_marketMonitor.IsRunning)
+            return true;
+
+        var strategiesToRun = await _strategyService.GetStrategiesByStatusAsync(StrategyStatus.Active);
+        if (startingStrategy is not null)
+            strategiesToRun = [.. strategiesToRun, startingStrategy];
+
+        if (!Environment.IsTestnet && !confirmedByCaller && strategiesToRun.Any(strategy => !IsShadowStrategy(strategy)))
+        {
+            var confirmed = await _dialogService.ShowConfirmationAsync(
+                "在实盘环境启动策略",
+                $"环境：{EnvironmentDisplayName}\n\n" +
+                "这是实盘环境，订单会发送到真实账户。\n\n" +
+                $"启动后，该环境运行中的 {strategiesToRun.Count} 条策略会在价格条件满足时自动下单。是否继续？",
+                "启动策略",
+                "取消",
+                topmost: true,
+                destructive: true);
+            if (!confirmed)
+                return false;
+        }
+
+        await _marketMonitor.StartAsync();
+
+        // StartAsync 只有紧急停止期间才会不抛异常也不启动
+        if (!_marketMonitor.IsRunning)
+            throw new FriendlyException("交易处于紧急停止状态，策略无法启动。请先在状态条解除紧急停止。");
+
+        return true;
+    }
+
+    /// <summary>
+    /// 没有运行中的策略时停掉引擎：引擎只为运行中的策略存在，不留一个空转的后台监控。
+    /// 以库里的运行中策略为准而不是本页列表：列表只是加载时的快照，AI 执行器会在后台随时新建运行中的追踪止损伴随策略，
+    /// 只看列表会把引擎停在这些还在保护持仓的策略头上。
+    /// </summary>
+    private async Task StopMonitorWhenNoRunningStrategyAsync()
+    {
+        if (!_marketMonitor.IsRunning)
+            return;
+
+        var runningStrategies = await _strategyService.GetStrategiesByStatusAsync(StrategyStatus.Active);
+        if (runningStrategies.Count == 0)
+            await _marketMonitor.StopAsync();
+    }
+
+    /// <summary>恢复运行：应用重启后引擎是关闭的，标记为运行中的策略要用户确认后才开始执行（实盘会弹确认框）。</summary>
+    [RelayCommand]
+    private async Task ResumeRunningAsync()
+    {
+        await SafeExecuteAsync(async () => { await EnsureMonitorRunningAsync(); }, "恢复运行");
+    }
+
+    /// <summary>全部暂停：不恢复重启前运行中的策略。暂停是安全方向，不需要确认；暂停后没有运行中的策略就停掉引擎，不留空转的监控。</summary>
+    [RelayCommand]
+    private async Task PauseAllAsync()
+    {
+        await SafeExecuteAsync(async () =>
+        {
+            foreach (var strategy in await _strategyService.GetStrategiesByStatusAsync(StrategyStatus.Active))
+                await _strategyService.UpdateStrategyStatusAsync(strategy.Id, StrategyStatus.Paused);
+
+            await StopMonitorWhenNoRunningStrategyAsync();
+            await RefreshStrategyListAsync();
+        }, "全部暂停");
+    }
+
+    /// <summary>策略是否依赖追踪止损：追踪止损策略本身，或出场方式为追踪止损的 AI 策略。</summary>
+    private static bool UsesTrailingStop(TradingStrategy strategy) => strategy.Type switch
+    {
+        StrategyType.TrailingStop => true,
+        StrategyType.AISignal => AISignalParams.TryFromJson(strategy.CustomParams, out var parameters)
+                                 && parameters?.ParsedExitStyle == ExitStyle.TrailingStop,
+        _ => false
+    };
 
     [RelayCommand]
     private async Task DeleteStrategyAsync(TradingStrategy strategy)
@@ -503,7 +329,7 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
             $"确定删除策略「{strategy.Symbol} · {strategy.Type.GetDescription()}」吗？\n\n" +
             "删除后无法恢复，成交记录与持仓会保留。\n\n" +
             "它在交易所挂的止损 / 止盈条件单（如有）会被撤销，对应持仓将失去这层保护；" +
-            "监控未运行时，撤销推迟到下次启动监控。",
+            "策略当前没有在运行时（如应用刚重启、尚未恢复运行），撤销推迟到下次恢复运行。",
             "删除",
             "取消",
             destructive: true);
@@ -514,6 +340,8 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
         {
             await _strategyService.DeleteStrategyAsync(strategy.Id);
             Strategies.Remove(strategy);
+            await StopMonitorWhenNoRunningStrategyAsync();
+            await LoadAiStrategiesAsync();
         }, "删除策略");
     }
 
@@ -538,36 +366,19 @@ public partial class StrategyConfigViewModel : ViewModelBase, IDisposable
         }, "查看策略执行历史");
     }
 
+    /// <summary>风控配置保存成功后触发。交易监控的上限与变色阈值只在刷新时读风控，交易台据此刷新状态条。</summary>
+    public event Action? RiskConfigSaved;
+
     [RelayCommand]
     private async Task SaveRiskConfigAsync()
     {
-        await _dataService.SaveRiskConfigAsync(RiskConfig);
-    }
-
-    [RelayCommand]
-    private void ToggleCreateForm()
-    {
-        IsCreating = !IsCreating;
-        if (!IsCreating) ClearForm();
-    }
-
-    private void ClearForm()
-    {
-        NewSymbol = string.Empty;
-        GridUpperPrice = string.Empty;
-        GridLowerPrice = string.Empty;
-        GridQuantityPerGrid = string.Empty;
-        GridStopLossPrice = string.Empty;
-        GridTakeProfitPrice = string.Empty;
-        DcaAmountPerInterval = string.Empty;
-        DcaMaxBuyPrice = string.Empty;
-        DcaDoubleBuyBelowPrice = string.Empty;
-        AiBudgetUsdt = string.Empty;
-        AiShadowMode = false;
-        AiMakerFirst = false;
-        ValidationError = string.Empty;
-        IsCreating = false;
-        ApplyScenarioPreset();
+        // 与同页其它命令一致：保存失败必须可见，用户不能以为风控限额已生效；成功也要有反馈
+        await SafeExecuteAsync(async () =>
+        {
+            await _dataService.SaveRiskConfigAsync(RiskConfig);
+            _notificationService.ShowSuccess("风控设置已保存，下一笔订单起生效");
+            RiskConfigSaved?.Invoke();
+        }, "保存风控配置");
     }
 
     public void Dispose()

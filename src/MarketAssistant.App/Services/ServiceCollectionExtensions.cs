@@ -1,14 +1,5 @@
-using MarketAssistant.Applications;
-using MarketAssistant.Applications.Assets;
-using MarketAssistant.Applications.Cache;
-using MarketAssistant.Applications.Charts;
-using MarketAssistant.Applications.Favorites;
-using MarketAssistant.Applications.History;
-using MarketAssistant.Applications.Home;
-using MarketAssistant.Applications.News;
 using MarketAssistant.Infrastructure.AdaptiveCards;
 using MarketAssistant.Infrastructure.AdaptiveCards.Parsers;
-using MarketAssistant.Infrastructure.Core;
 using MarketAssistant.Services.Dialog;
 using MarketAssistant.Services.Navigation;
 using MarketAssistant.Services.Notification;
@@ -18,8 +9,6 @@ using MarketAssistant.ViewModels;
 using MarketAssistant.ViewModels.Demo;
 using MarketAssistant.ViewModels.Home;
 using MarketAssistant.ViewModels.Trading;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace MarketAssistant.Services;
 
@@ -47,6 +36,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IJsonToAdaptiveCardParser, NewsCardParser>();
         services.AddSingleton<IJsonToAdaptiveCardParser, TechnicalCardParser>();
         services.AddSingleton<IJsonToAdaptiveCardParser, CryptoMetricsCardParser>();
+        services.AddSingleton<IJsonToAdaptiveCardParser, OnChainCardParser>();
 
         // AdaptiveCard 转换器（依赖上方注册的解析器责任链）
         services.AddSingleton<AdaptiveCardConverter>();
@@ -54,9 +44,12 @@ public static class ServiceCollectionExtensions
         // 注册全局异常处理器（Singleton，由 DI 创建实例）
         services.AddSingleton<GlobalExceptionHandler>();
 
-        // 应用级交易确认：订阅 TradeExecutor.ConfirmationRequested 并弹全局对话框，
+        // 应用级交易确认：订阅 TradingRuntimes.ConfirmationRequested 并弹全局对话框，
         // 使 HITL 确认不依赖交易监控页存活（单例构造即接管订阅）
         services.AddSingleton<TradeConfirmationService>();
+
+        // 对冲开仓的批准入口：订阅 HedgeGroupService.ConfirmationRequested，同样不依赖页面存活
+        services.AddSingleton<HedgeConfirmationService>();
 
         return services;
     }
@@ -67,11 +60,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPageViewModelFactory, PageViewModelFactory>();
 
         services.AddTransient<MainWindowViewModel>();
+        services.AddSingleton<MainTourProgressStore>();
 
         services.AddTransient<HomePageViewModel>();
         services.AddTransient<FavoritesPageViewModel>();
+        services.AddTransient<PortfolioPageViewModel>();
         services.AddTransient<PriceAlertPageViewModel>();
         services.AddTransient<AssetSelectionPageViewModel>();
+        services.AddTransient<PredictionMarketsPageViewModel>();
+        services.AddTransient<ArbitrageRadarPageViewModel>();
+        services.AddTransient<RadarRecordPageViewModel>();
         services.AddTransient<SettingsPageViewModel>();
         services.AddTransient<AboutPageViewModel>();
         services.AddTransient<MCPConfigPageViewModel>();
@@ -91,12 +89,15 @@ public static class ServiceCollectionExtensions
         services.AddTransient<AnalysisReportViewModel>();
         services.AddTransient<ChatSidebarViewModel>();
 
-        services.AddTransient<TradingPageViewModel>();
-        services.AddTransient<StrategyConfigViewModel>();
-        services.AddTransient<TradeMonitorViewModel>();
+        // 交易台的各页签 ViewModel 由它经页面工厂在第一次选中时创建
+        services.AddTransient<TradingDeskPageViewModel>();
+        // 对冲组跨两个交易环境，不绑定某个环境的运行时，所以与交易台同样由容器解析，交易台里只创建一个
+        services.AddTransient<HedgeGroupsViewModel>();
+        // 策略配置 / 交易监控 / 成交记录绑定某个交易环境的运行时（TradingVenueRuntime），由交易台经
+        // IPageViewModelFactory.Create<T>(runtime) 按环境创建，不在容器里注册
         services.AddTransient<BalanceDetailPageViewModel>();
-        services.AddTransient<TradeHistoryViewModel>();
         services.AddTransient<ApiKeyConfigViewModel>();
+        services.AddTransient<WatchAddressPageViewModel>();
 
         // 卡片预览页：页面本身在所有配置下编译（Avalonia 总会编译全部 axaml），仅导航入口受 #if DEBUG 限制
         services.AddTransient<CardPreviewViewModel>();

@@ -7,6 +7,7 @@ using MarketAssistant.Services.Settings;
 using MarketAssistant.Services.Trading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using TestMarketAssistant.Application;
 
 namespace TestMarketAssistant;
 
@@ -31,6 +32,7 @@ public sealed class MarketAnalysisWorkflowIdentityTest
             new AnalysisReportCache(marketContext),
             marketContext,
             new InMemoryArtifactStore(),
+            ChainTokenFixtures.CreateMarketService(),
             NullLogger<MarketAnalysisWorkflow>.Instance);
         var runA = Guid.NewGuid();
         var runB = Guid.NewGuid();
@@ -72,6 +74,7 @@ public sealed class MarketAnalysisWorkflowIdentityTest
             new AnalysisReportCache(marketContext),
             marketContext,
             new InMemoryArtifactStore(),
+            ChainTokenFixtures.CreateMarketService(),
             NullLogger<MarketAnalysisWorkflow>.Instance);
         var progressCount = 0;
         workflow.ProgressChanged += (_, _) => progressCount++;

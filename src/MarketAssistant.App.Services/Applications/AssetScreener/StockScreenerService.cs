@@ -89,7 +89,7 @@ public sealed class StockScreenerService(
         { IndustryType.SmallAppliances, "S3303" }
     };
 
-    public async Task<List<ScreenerAssetInfo>> ScreenAsync(object criteria, CancellationToken cancellationToken = default)
+    public async Task<AssetScreenerResult> ScreenAsync(object criteria, CancellationToken cancellationToken = default)
     {
         if (criteria is not StockCriteria stockCriteria)
         {
@@ -107,7 +107,8 @@ public sealed class StockScreenerService(
             var stocks = await FetchFromXueqiuAsync(queryParams, cancellationToken);
 
             _logger.LogInformation("雪球选股完成，结果数量: {Count}", stocks.Count);
-            return [.. stocks.Cast<ScreenerAssetInfo>()];
+            return new([.. stocks], "雪球", null, null,
+                "雪球在服务端筛选，不提供筛选前样本；排除数及因缺失指标而排除的数量未知。");
         }
         catch (Exception ex) when (ex is not ArgumentException and not OperationCanceledException)
         {
@@ -277,7 +278,7 @@ public sealed class StockScreenerService(
             {
                 _logger.LogWarning("雪球 API 返回数据格式异常，响应前 500 字符: {Body}",
                     json.Length > 500 ? json[..500] : json);
-                return stocks;
+                throw new FriendlyException("雪球返回了非预期的筛选结果格式，请稍后重试");
             }
 
             foreach (var item in list.EnumerateArray())
@@ -309,10 +310,8 @@ public sealed class StockScreenerService(
         foreach (var prop in item.EnumerateObject())
         {
             if (s_handledFields.Contains(prop.Name)) continue;
-            if (prop.Value.ValueKind is JsonValueKind.Number or JsonValueKind.String)
-            {
-                stock.Indicators[prop.Name] = GetDecimal(item, prop.Name);
-            }
+            if (GetDecimal(prop.Value) is { } value)
+                stock.Indicators[prop.Name] = value;
         }
 
         // 回填基类属性，保持 ScreenerAssetInfo 接口契约
@@ -333,15 +332,14 @@ public sealed class StockScreenerService(
             : "";
     }
 
-    private static decimal GetDecimal(JsonElement element, string name)
+    private static decimal? GetDecimal(JsonElement value)
     {
-        if (!element.TryGetProperty(name, out var value)) return 0;
         return value.ValueKind switch
         {
             JsonValueKind.Number => value.GetDecimal(),
             JsonValueKind.String when decimal.TryParse(
                 value.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) => d,
-            _ => 0
+            _ => null
         };
     }
 }

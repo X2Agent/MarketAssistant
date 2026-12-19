@@ -70,4 +70,7 @@ public class TradeRecord
 
     /// <summary>是否产生了手续费。</summary>
     public bool HasCommission => Commission > 0;
+
+    /// <summary>创建时间的本地时间展示文本（库中与内存里的 <see cref="CreatedAt"/> 都是 UTC）。</summary>
+    public string LocalTimeText => CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 }

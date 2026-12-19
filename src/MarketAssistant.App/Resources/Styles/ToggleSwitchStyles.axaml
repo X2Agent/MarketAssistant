@@ -43,7 +43,7 @@
             <ControlTemplate>
                 <Grid Background="{TemplateBinding Background}" RowDefinitions="Auto,Auto">
 
-                    <!-- Content 在开关上方（Fluent 原样）：策略配置页带说明文字的开关依赖此布局 -->
+                    <!-- Content 在开关上方（Fluent 原样）：策略运行页策略区里带说明文字的开关依赖此布局 -->
                     <ContentPresenter x:Name="PART_ContentPresenter"
                                       Grid.Row="0"
                                       VerticalAlignment="Top"
